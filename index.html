@@ -544,9 +544,8 @@ function build() {
   }
 
   if (DARK) {
-    // The composer renders off screen, where the canvas's antialiasing doesn't reach: give it its own MSAA.
-    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    composer = new THREE.EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 }));
+    // No MSAA on the composer's buffer: measured, it cost about a third of the frame rate.
+    composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, camera));
     composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.7, 0.45, 0.3));
     composer.addPass(new THREE.OutputPass());
