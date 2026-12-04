@@ -18,7 +18,7 @@ Then launch **Game Vibes** from the app launcher (<kbd>Super</kbd> + <kbd>Space<
 
 ### Without Omarchy
 
-It's a single `index.html`. In Game Vibes it uses the local copy of three.js, so it plays offline; anywhere else it fetches three.js from a CDN, so any modern browser with WebGL can run it:
+It's a single `index.html` that loads three.js from `../three.min.js`, the copy Game Vibes keeps beside the games, so it plays offline. To run it elsewhere, put a `three.min.js` with the bloom passes (as Game Vibes ships) in the folder above it, then open it in any modern browser with WebGL:
 
 ```bash
 git clone https://github.com/DeV-433/omarchy-eclipse-game

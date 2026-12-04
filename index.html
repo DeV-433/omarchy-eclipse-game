@@ -34,15 +34,9 @@
   #phase { background: radial-gradient(ellipse at center, transparent 58%, color-mix(in srgb, var(--cyan) 60%, transparent) 100%); }
   @keyframes pop { 0% { opacity: 0; transform: scale(.8); } 15% { opacity: 1; transform: scale(1.06); } 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
 </style>
-<!-- three.js 0.180 with its bloom passes, from the copy Game Vibes keeps beside the games: no network
-     needed. Outside Game Vibes the import map below fetches the same version from a CDN instead. -->
+<!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
+     three.min.js beside the games, so the game plays with no network. -->
 <script src="../three.min.js"></script>
-<script type="importmap">
-{ "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
-} }
-</script>
 </head>
 <body>
 <div id="hud"><span id="score">0</span><span id="mid"><span id="level" class="dim">LV 1</span><span id="combo"></span><span id="charges"></span></span><span class="dim">BEST <span id="best">—</span></span></div>
@@ -86,17 +80,7 @@
   <p class="dim">Press any key to close</p>
 </div></div>
 
-<script type="module">
-const THREE = window.THREE?.EffectComposer ? window.THREE : await (async () => {
-  const [core, ec, rp, ub, op] = await Promise.all([
-    import('three'),
-    import('three/addons/postprocessing/EffectComposer.js'),
-    import('three/addons/postprocessing/RenderPass.js'),
-    import('three/addons/postprocessing/UnrealBloomPass.js'),
-    import('three/addons/postprocessing/OutputPass.js'),
-  ]);
-  return { ...core, ...ec, ...rp, ...ub, ...op };
-})();
+<script>
 
 // =============================================================================
 // SETTINGS — change these.
@@ -117,7 +101,7 @@ const KEY_REPEAT = false;                 // true: a held move key repeats, for 
 // =============================================================================
 // THE FRAME, PART ONE: what the game builds on. Keep it; change only ACTIONS, the camera,
 // the lights and the fog. The game may use: renderer, scene, camera, sun, fitCamera, saved,
-// random, isHeld, wasPressed, wasClicked, sound, noise,
+// FIXED_SEED, random, isHeld, wasPressed, wasClicked, sound, noise,
 // score, best, state, shake, $. Names starting with _ are the frame's alone.
 // =============================================================================
 
@@ -144,9 +128,11 @@ for (const [key, value] of Object.entries(PALETTE)) document.documentElement.sty
 const saved = {
   get(key, fallback) { try { const v = JSON.parse(localStorage.getItem(`omarchy-game:${NAME}:${key}`)); return v ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`omarchy-game:${NAME}:${key}`, JSON.stringify(value)); } catch {} },
+  remove(key) { try { localStorage.removeItem(`omarchy-game:${NAME}:${key}`); } catch {} },
 };
 
 // Seeded randomness, so #seed=1 plays the same round on every run.
+const FIXED_SEED = launchParam('seed') !== null;
 let _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
 function random() {
   _seed = (_seed + 0x6d2b79f5) >>> 0;
