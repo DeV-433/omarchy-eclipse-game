@@ -80,7 +80,7 @@
   <p class="dim">Press any key to close</p>
 </div></div>
 
-<script>
+<script type="module">
 
 // =============================================================================
 // SETTINGS — change these.
@@ -101,7 +101,7 @@ const KEY_REPEAT = false;                 // true: a held move key repeats, for 
 // =============================================================================
 // THE FRAME, PART ONE: what the game builds on. Keep it; change only ACTIONS, the camera,
 // the lights and the fog. The game may use: renderer, scene, camera, sun, fitCamera, saved,
-// FIXED_SEED, random, isHeld, wasPressed, wasClicked, sound, noise,
+// FIXED_SEED, random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
 // score, best, state, shake, $. Names starting with _ are the frame's alone.
 // =============================================================================
 
@@ -195,7 +195,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  resized();
+  if (typeof resized === 'function') resized();
 });
 
 // Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
@@ -216,14 +216,24 @@ addEventListener('keydown', event => {
   _unlockSound();
 });
 addEventListener('keyup', event => _held.delete(event.code));
-addEventListener('blur', () => { _held.clear(); if (state === 'playing') show('paused'); });
+addEventListener('blur', () => _held.clear());
 
-// The mouse: wasClicked(button) works like wasPressed (0 left, 1 middle, 2 right).
-const _clicks = new Set(), _stepClicks = new Set();
+// The mouse, for games that want it. pointer.x/y run -1..1 across the window; wasClicked(button) works
+// like wasPressed (0 left, 1 middle, 2 right); pick(objects) is the nearest hit under the pointer, or null.
+const pointer = new THREE.Vector2(), _clicks = new Set(), _stepClicks = new Set(), _raycaster = new THREE.Raycaster();
 const wasClicked = (button = 0) => (_inStep ? _stepClicks : _clicks).has(button);
+renderer.domElement.addEventListener('pointermove', event => pointer.set(event.clientX / innerWidth * 2 - 1, -(event.clientY / innerHeight) * 2 + 1));
 renderer.domElement.addEventListener('pointerdown', event => { _clicks.add(event.button); _stepClicks.add(event.button); _unlockSound(); });
 renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
 document.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });  // a clicked button must not keep focus for Space
+function pick(objects) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.intersectObjects(objects, true)[0] ?? null;
+}
+function pickPlane(y = 0) {
+  _raycaster.setFromCamera(pointer, camera);
+  return _raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
+}
 
 // Sound, synthesized so the game stays one file. Browsers allow it only after a key press or click.
 let _audio = null, _muted = saved.get('muted', false);
@@ -260,7 +270,7 @@ function noise(seconds = 0.15, volume = 0.2, tone = 2000) {
 
 const $ = id => document.getElementById(id);
 let state = 'title', score = 0, best = saved.get('best', null), shake = 0;
-let _helpFrom = 'title', _hudScore = '';
+let _helpFrom = 'title';
 
 // =============================================================================
 // THE GAME — replace this whole section with your game, keeping its shape:
@@ -543,6 +553,7 @@ function resized() {
   if (composer) { composer.setPixelRatio(Math.min(devicePixelRatio, 2)); composer.setSize(innerWidth, innerHeight); }
 }
 
+// Particles: looks only, so Math.random() here keeps the seeded stream for the round itself.
 function burst(pos, color, count, speed = 4, life = 0.8) {
   const c = col(color);
   sparksAlive = true;
@@ -926,7 +937,8 @@ function startRound() {
 
 function endRound(won, { title, detail } = {}) {
   if (state !== 'playing') return;
-  const isBest = BEST_IS === 'lower' ? won && (best === null || score < best) : best === null || score > best;
+  // A first round that scored nothing sets no best worth cheering.
+  const isBest = BEST_IS === 'lower' ? won && (best === null || score < best) : score > (best ?? 0);
   if (isBest) { best = score; saved.set('best', best); $('best').textContent = formatScore(best); }
   $('over-title').textContent = title ?? (won ? 'YOU WIN' : 'GAME OVER');
   $('over-detail').textContent = detail ?? `Score ${formatScore(score)}`;
@@ -952,7 +964,8 @@ function frame() {
   } else if ((state === 'title' || state === 'over' || state === 'won') && wasPressed('pause') && history.length > 1) {
     history.back();                                      // back to Game Vibes, which opened the game
   } else if (state === 'title' || state === 'over' || state === 'won') {
-    if (wasPressed('action') || wasClicked(0)) startRound();
+    const kept = typeof screenInput === 'function' && [..._pressed].some(code => screenInput(code));
+    if (!kept && (wasPressed('action') || wasClicked(0))) startRound();
   } else if (state === 'paused') {
     if (wasPressed('pause')) show('playing');
     else if (wasPressed('leave') && history.length > 1) history.back();   // back to Game Vibes, mid-round
@@ -973,9 +986,8 @@ function frame() {
   _pressed.clear();
   _clicks.clear();
 
-  draw(dt);
-  const scoreText = formatScore(score);
-  if (scoreText !== _hudScore) $('score').textContent = _hudScore = scoreText;
+  if (typeof draw === 'function') draw(dt, _accumulator / STEP);
+  $('score').textContent = formatScore(score);
   shake = Math.max(0, shake - dt);
   const shakeX = (Math.random() - 0.5) * shake, shakeY = (Math.random() - 0.5) * shake;
   camera.position.x += shakeX;
@@ -986,7 +998,7 @@ function frame() {
 }
 
 build();
-resized();
+if (typeof resized === 'function') resized();
 reset();
 renderer.setAnimationLoop(frame);
 </script>
