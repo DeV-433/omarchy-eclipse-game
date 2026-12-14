@@ -73,6 +73,16 @@
     #title p { margin:1vmin auto; }
     #title h1 { font-size:12vmin; }
   }
+
+  /* Keep the live scene visible while the title leaves. */
+  #title:not(.show) { display:grid; opacity:0; visibility:hidden; transition:opacity .32s, visibility 0s .32s; }
+  #title > div { transition:transform .4s ease-in; }
+  body:not(:has(.screen.show)) #hud { animation:arrive .45s ease-out both; }
+  @keyframes arrive { from { opacity:0; transform:translateY(-10px) } }
+  #title:not(.show) > div { transform:translateX(-6vw); }
+  @media(prefers-reduced-motion:reduce) {
+    #title, #title *, #hud { animation:none !important; transition:none !important; }
+  }
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
      three.min.js beside the games, so the game plays with no network. -->
@@ -694,7 +704,10 @@ function banner(text, warn = false) {
   el.classList.add('pop');
 }
 
+let titleAngle = -Math.PI / 2, framing = 1;
 function reset() {
+  const launching = state === 'title' && trailHistory.length > 0;
+  if (state !== 'title') framing = 0;
   for (const list of [comets, motes, mines, beams]) for (const o of list) o.active = false;
   for (const c of comets) c.mesh.visible = c.tail.visible = false;
   for (const m of motes) m.mesh.visible = false;
@@ -702,12 +715,12 @@ function reset() {
   for (const b of beams) b.group.visible = false;
   for (const s of shocks) s.mesh.visible = false;
   elapsed = 0; score = 0; level = 1;
-  ring = 1; radius = RINGS[1]; angle = -Math.PI / 2; throttle = 1;
+  ring = 1; radius = RINGS[1]; angle = launching ? titleAngle : -Math.PI / 2; throttle = 1;
   phaseT = 0; charges = 1; moteCount = 0; combo = 1; comboT = 0;
   cometTimer = 3; beamTimer = 22; mineTimer = 40; moteTimer = 0.3; hopSquash = 0;
   player.visible = true;
   polar(radius, angle, 0.5, player.position);
-  trailHistory = Array.from({ length: TRAIL_N }, () => player.position.clone());
+  if (!launching) trailHistory = Array.from({ length: TRAIL_N }, () => player.position.clone());
 }
 
 function spawnComet(r, a, omega) {
@@ -895,14 +908,17 @@ function draw(dt) {
   const moving = state !== 'paused';
   const t = performance.now() / 1000;
 
-  // Frame the live orrery beside the title, then restore the full playfield.
+  // Keep the same moon and trail while the title shot pans to centre.
   if (state === 'title') {
+    titleAngle = (titleAngle + dt*.48) % (2*Math.PI);
+    polar(radius, titleAngle, .5, player.position);
+    trailHistory.forEach((p,i) => polar(radius, titleAngle-i*.025, .5, p));
+  }
+  if (state === 'playing' && framing > 0) framing = 1 - THREE.MathUtils.smootherstep(elapsed, 0, .78);
+  if (framing > 0) {
     const wide = camera.aspect > 1.2;
-    if (!camera.view?.enabled) camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth*.21 : 0,
-      wide ? 0 : innerHeight*.25, innerWidth, innerHeight);
-    const orbit = t*.48;
-    polar(radius, orbit, .5, player.position);
-    trailHistory.forEach((p,i) => polar(radius, orbit-i*.025, .5, p));
+    camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth*.21*framing : 0,
+      wide ? 0 : innerHeight*.25*framing, innerWidth, innerHeight);
   } else if (camera.view?.enabled) camera.clearViewOffset();
   core.rotation.y += dt*.19;
   // The star pulses, and reddens while a flare gathers.
