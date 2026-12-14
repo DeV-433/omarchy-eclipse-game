@@ -8,18 +8,16 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
   canvas { display: block; }
-  #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; font-size: 20px; pointer-events: none; }
-  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; background: color-mix(in srgb, var(--background) 45%, transparent); }
+  #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; pointer-events: none; }
+  .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; }
   .screen.show { display: grid; }
-  .screen > div { padding: 28px 44px; border-radius: 14px; background: color-mix(in srgb, var(--background) 88%, transparent); border: 1px solid color-mix(in srgb, var(--foreground) 14%, transparent); }
   .screen button, .screen [data-click] { pointer-events: auto; }
-  .screen h1 { margin: 0 0 16px; font-size: 64px; letter-spacing: 4px; color: var(--accent); }
-  .screen p { margin: 8px 0; font-size: 18px; }
+  .screen h1 { margin: 0 0 16px; letter-spacing: 4px; color: var(--accent); }
+  .screen p { margin: 8px 0; }
   .key { color: var(--accent); }
   .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
-  #help table { margin: 12px auto; border-spacing: 20px 6px; font-size: 18px; text-align: left; }
-  #hud { align-items: center; }
-  #score { font-size: 26px; color: var(--accent); display: inline-block; }
+  #help table { margin: 12px auto; text-align: left; }
+  #score { color: var(--accent); display: inline-block; }
   #score.bump { animation: bump .25s ease-out; }
   @keyframes bump { 50% { transform: scale(1.3); } }
   #mid { display: flex; gap: 22px; align-items: center; }
@@ -33,6 +31,48 @@
   #danger { background: radial-gradient(ellipse at center, transparent 50%, color-mix(in srgb, var(--red) 70%, transparent) 100%); }
   #phase { background: radial-gradient(ellipse at center, transparent 58%, color-mix(in srgb, var(--cyan) 60%, transparent) 100%); }
   @keyframes pop { 0% { opacity: 0; transform: scale(.8); } 15% { opacity: 1; transform: scale(1.06); } 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+
+  :root { --bright: #f2f5ff; }
+  #hud { align-items:center; font-size:clamp(12px,1.9vmin,18px); letter-spacing:.08em; text-transform:uppercase; }
+  #hud .dim { color:var(--foreground); }
+  #score, #best { font-weight:bold; font-size:clamp(18px,3vmin,32px); }
+  #hud::before { content:""; position:absolute; inset:-16px -20px -30px; background:linear-gradient(var(--background),transparent); z-index:-1 }
+  body:has(#title.show, #help.show) #hud,
+  body:has(.screen.show) #banner { visibility:hidden }
+  .screen { background:color-mix(in srgb,var(--background) 62%,transparent); }
+  .screen > div { border:none; border-radius:0; background:none; padding:3vmin; max-height:94vh; }
+  .screen:not(#title) > div { background:color-mix(in srgb,var(--background) 92%,transparent); border-block:1px solid var(--accent); padding:4vmin 6vmin; }
+  .screen h1 { font:900 clamp(26px,7vmin,76px)/1 sans-serif; }
+  .screen p, #help table { font-size:clamp(11px,2vmin,19px); }
+  #help table { border-spacing:2vmin .65vmin; }
+  .screen .dim { color:color-mix(in srgb,var(--foreground) 80%,var(--background)); }
+  #title { color:var(--bright); }
+  #title h1 { color:white; }
+  #title p { margin:1.8vmin 0; }
+  #title strong { display:inline-block; padding:1.45vmin 3vmin; font:bold clamp(12px,1.85vmin,19px) monospace; letter-spacing:.16em; }
+  #title small { display:block; font-size:clamp(10px,1.5vmin,16px); margin-top:2.2vmin; }
+  #title b { color:white; font-size:1.15em; }
+  #banner { font-size:clamp(20px,5vmin,52px); text-shadow:0 2px 14px var(--background); }
+  @media(max-width:620px) {
+    #hud { inset:10px 8px auto; letter-spacing:0; }
+    #mid { gap:5px; }
+    .pip { width:6px; height:6px; margin:0 1px; }
+  }
+
+  #over { align-items:end; padding-bottom:5vh; background:linear-gradient(transparent 45%,var(--background)); }
+  #over h1 { font:normal 6vmin Georgia,serif; letter-spacing:.18em; }
+  #title { justify-items:start; text-align:left; background:linear-gradient(90deg,#040617eb, #060a1ed9 32%, transparent 57%); }
+  #title > div { margin-left:6vw; padding:0; width:38vw; }
+  #title h1 { font:normal 6.6vw/1.2 Georgia,serif; letter-spacing:.1em; }
+  #title em { font:normal 1.55vmin monospace; letter-spacing:.38em; color:#ffcf91; }
+  #title p { max-width:36ch; line-height:1.65; }
+  #title strong { margin-top:2vmin; color:#ffda99; border-block:1px solid #ffcf91aa; }
+  @media(max-aspect-ratio: 6/5) {
+    #title { place-items:end center; text-align:center; background:linear-gradient(transparent 34%,#040617ed 60%); }
+    #title > div { width:94vw; margin:0 0 5vh; }
+    #title p { margin:1vmin auto; }
+    #title h1 { font-size:12vmin; }
+  }
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
      three.min.js beside the games, so the game plays with no network. -->
@@ -44,11 +84,12 @@
 <div id="banner"></div>
 
 <div id="title" class="screen show"><div>
+  <em>ORBITAL SURVIVAL</em>
   <h1>ECLIPSE</h1>
-  <p>Orbit the dying star. Hop between rings, dodge comets, outrun its flares.</p>
-  <p>Gather light to build your combo and charge your <span class="key">phase</span>.</p>
-  <p><span class="key">↑ ↓</span> hop rings · <span class="key">← →</span> brake, boost · <span class="key">Space</span> phase</p>
-  <p class="dim">Space to start · ? for all controls</p>
+  <p>Gather light around a dying star. Dodge comets and phase through flares.</p>
+  <p><b>↑ ↓</b> Hop rings &nbsp; <b>← →</b> Brake / boost<br><b>Space</b> Phase</p>
+  <strong>SPACE TO START</strong>
+  <small>? &nbsp; All controls</small>
 </div></div>
 
 <div id="paused" class="screen"><div>
@@ -300,7 +341,6 @@ const polar = (r, a, y, out) => out.set(r * Math.cos(a), y, -r * Math.sin(a));
 const damp = THREE.MathUtils.damp;
 
 const BLEND = DARK ? THREE.AdditiveBlending : THREE.NormalBlending;   // additive glow washes out a light theme
-const rgba = (hex, a) => { const c = col(hex); return `rgba(${c.r * 255 | 0},${c.g * 255 | 0},${c.b * 255 | 0},${a})`; };
 function canvasTex(size, paint) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -324,7 +364,7 @@ function glowSprite(material, scale) {
 }
 
 let composer = null;
-let starsB, nebula, starGlow, starRays, playerGlow, beamGlowMat, shocks = [];
+let starsB, nebula, limb, starGlow, starRays, playerGlow, beamGlowMat, shocks = [];
 const GLOW = DARK ? 1 : 0.55;
 let player, playerMat, playerHalo, ringMeshes = [], core, coreMat, corona, coronaMat, moon, stars;
 let comets = [], motes = [], mines = [], beams = [];
@@ -337,30 +377,89 @@ let elapsed, ring, radius, angle, throttle, phaseT, charges, moteCount, combo, c
 let cometTimer, beamTimer, mineTimer, moteTimer, hopSquash, moonT = 0, flareGlow = 0;
 const _v = new THREE.Vector3();
 
+// Periodic value noise for gas clouds and the rotating photosphere. Keep the
+// art independent of the seeded sequence that determines hazards.
+function turbulence(size, seed) {
+  const field = new Float32Array(size * size);
+  for (let cells = 8, weight = 0.43; cells <= size; cells *= 2, weight *= 0.62) {
+    const grid = new Float32Array(cells * cells);
+    for (let i = 0; i < grid.length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      grid[i] = seed / 4294967296;
+    }
+    for (let y = 0; y < size; y++) {
+      const v = y * cells / size, row = Math.floor(v) * cells, next = (row + cells) % grid.length;
+      const fy = v % 1, ty = fy * fy * (3 - 2 * fy);
+      for (let x = 0; x < size; x++) {
+        const u = x * cells / size, i = Math.floor(u), j = (i + 1) % cells;
+        const fx = u % 1, tx = fx * fx * (3 - 2 * fx);
+        const a = grid[row+i] * (1-tx) + grid[row+j] * tx;
+        const b = grid[next+i] * (1-tx) + grid[next+j] * tx;
+        field[y*size+x] += (a * (1-ty) + b * ty) * weight;
+      }
+    }
+  }
+  return field;
+}
+
+function paintSpace(g, n) {
+  const cloud = turbulence(n, 153), dust = turbulence(n, 271);
+  const pixels = g.createImageData(n, n);
+  const sky = BG.clone().convertLinearToSRGB().multiplyScalar(DARK ? 0.36 : 1);
+  const west = mix(PALETTE.magenta, '#8039cf', .38).convertLinearToSRGB();
+  const east = mix(PALETTE.cyan, '#3864fc', .52).convertLinearToSRGB();
+  const c = new THREE.Color();
+  for (let i = 0; i < cloud.length; i++) {
+    const x = (i % n) / n - .5, y = Math.floor(i / n) / n - .5;
+    const r = Math.hypot(x,y);
+    const band = y + .42*x + (dust[i]-.55)*.45;
+    const density = Math.exp(-band*band*68) * Math.max(0, cloud[i]-.34) * Math.min(1, r*6);
+    const fade = THREE.MathUtils.smoothstep(r,.34,.49);
+    c.copy(west).lerp(east, THREE.MathUtils.smoothstep(x,-.15,.15))
+      .lerp(sky, 1 - density*(DARK ? 1.15 : .5)).lerp(BGsrgb,fade);
+    pixels.data[i*4] = c.r*255;
+    pixels.data[i*4+1] = c.g*255;
+    pixels.data[i*4+2] = c.b*255;
+    pixels.data[i*4+3] = 255;
+  }
+  g.putImageData(pixels,0,0);
+}
+const BGsrgb = BG.clone().convertLinearToSRGB();
+
+function paintSun(g, n) {
+  const plasma = turbulence(n, 19);
+  const pixels = g.createImageData(n,n);
+  for (let i = 0; i < plasma.length; i++) {
+    const heat = THREE.MathUtils.clamp((plasma[i]-.32)*2.3,0,1);
+    pixels.data[i*4] = 180 + 75*heat;
+    pixels.data[i*4+1] = 45 + 210*heat;
+    pixels.data[i*4+2] = 16 + 239*heat*heat;
+    pixels.data[i*4+3] = 255;
+  }
+  g.putImageData(pixels,0,0);
+}
+
+function addDial() {
+  const marks = [];
+  for (let i = 0; i < 240; i++) {
+    const a = i * Math.PI / 120, x = Math.cos(a), z = Math.sin(a);
+    const r = 8.94 + (i % 20 === 0 ? .32 : i % 5 === 0 ? .16 : .06);
+    marks.push(x*8.92,0,z*8.92,x*r,0,z*r);
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(marks,3));
+  scene.add(new THREE.LineSegments(geom,new THREE.LineBasicMaterial({
+    color:PALETTE.foreground, transparent:true, opacity:.55
+  })));
+}
+
 function build() {
   dotTex = radialTex([[0, 1], [0.45, 1], [0.7, 0.3], [1, 0]]);
   glowTex = radialTex([[0, 1], [0.15, 0.55], [0.4, 0.16], [0.7, 0.04], [1, 0]]);
 
-  // A faint nebula of the theme's colours, far below everything.
-  // Painted opaque over the background colour: faint alpha in a texture bands into a visible grid.
-  const nebulaTex = canvasTex(512, (g, n) => {
-    g.fillStyle = PALETTE.background; g.fillRect(0, 0, n, n);
-    const hues = [PALETTE.magenta, PALETTE.blue, PALETTE.cyan, PALETTE.accent, PALETTE.orange, PALETTE.magenta, PALETTE.blue];
-    hues.forEach((hue, i) => {
-      const a = i / hues.length * Math.PI * 2 + Math.random(), d = n * (0.12 + Math.random() * 0.25);
-      const x = n / 2 + Math.cos(a) * d, y = n / 2 + Math.sin(a) * d, r = n * (0.18 + Math.random() * 0.2);
-      const gr = g.createRadialGradient(x, y, 0, x, y, r);
-      gr.addColorStop(0, rgba(hue, DARK ? 0.09 : 0.14));
-      gr.addColorStop(1, rgba(hue, 0));
-      g.fillStyle = gr; g.fillRect(0, 0, n, n);
-    });
-    // Fade the edges back into the page so the plane has no border.
-    const edge = g.createRadialGradient(n / 2, n / 2, n * 0.3, n / 2, n / 2, n / 2);
-    edge.addColorStop(0, rgba(PALETTE.background, 0));
-    edge.addColorStop(1, rgba(PALETTE.background, 1));
-    g.fillStyle = edge; g.fillRect(0, 0, n, n);
-  });
-  nebula = new THREE.Mesh(new THREE.PlaneGeometry(110, 110),
+  addDial();
+  const nebulaTex = canvasTex(1024, paintSpace);
+  nebula = new THREE.Mesh(new THREE.PlaneGeometry(88, 88),
     new THREE.MeshBasicMaterial({ map: nebulaTex, depthWrite: false }));
   nebula.rotation.x = -Math.PI / 2;
   nebula.position.y = -12;
@@ -382,8 +481,8 @@ function build() {
     scene.add(points);
     return points;
   };
-  stars = starLayer(520, 0.2);
-  starsB = starLayer(180, 0.32);
+  stars = starLayer(2600, 0.145);
+  starsB = starLayer(340, 0.31);
 
   // The orbits.
   for (const r of RINGS) {
@@ -394,11 +493,18 @@ function build() {
   }
 
   // The star, its corona, and the moon that eclipses it when you fall.
-  coreMat = new THREE.MeshBasicMaterial({ color: PALETTE.yellow });
+  coreMat = new THREE.MeshBasicMaterial({ color: PALETTE.yellow, map: canvasTex(512, paintSun) });
   core = new THREE.Mesh(new THREE.SphereGeometry(CORE_R, 48, 32), coreMat);
   scene.add(core);
-  coronaMat = new THREE.MeshBasicMaterial({ color: PALETTE.orange, transparent: true, opacity: DARK ? 0.28 : 0.35, depthWrite: false });
-  corona = new THREE.Mesh(new THREE.SphereGeometry(CORE_R * 1.35, 32, 24), coronaMat);
+  // A thin hot limb fades into the corona, still visible during a flare.
+  limb = new THREE.Sprite(new THREE.SpriteMaterial({
+    map:radialTex([[0,0],[.68,0],[.71,1],[.74,.45],[.85,.08],[1,0]]),
+    color:PALETTE.yellow, depthWrite:false, blending:BLEND, opacity:GLOW
+  }));
+  limb.scale.setScalar(CORE_R*2.8);
+  core.add(limb);
+  coronaMat = new THREE.MeshBasicMaterial({ color: PALETTE.orange, transparent: true, opacity: DARK ? 0.19 : 0.28, depthWrite: false });
+  corona = new THREE.Mesh(new THREE.SphereGeometry(CORE_R * 1.12, 32, 24), coronaMat);
   scene.add(corona);
   moon = new THREE.Mesh(new THREE.SphereGeometry(CORE_R * 1.05, 48, 32),
     new THREE.MeshBasicMaterial({ color: DARK ? PALETTE.background : PALETTE.foreground }));
@@ -407,8 +513,8 @@ function build() {
   starGlow = glowSprite(glowMat(PALETTE.yellow, 0.3 * GLOW), 8.5);
   const raysTex = canvasTex(256, (g, n) => {
     g.translate(n / 2, n / 2);
-    for (let i = 0; i < 28; i++) {
-      const a = i / 28 * Math.PI * 2 + Math.random() * 0.1, len = n * (0.28 + Math.random() * 0.22), w = 0.03 + Math.random() * 0.05;
+    for (let i = 0; i < 80; i++) {
+      const a = i / 80 * Math.PI * 2 + Math.random() * 0.1, len = n * (0.28 + Math.random() * 0.22), w = 0.005 + Math.random() * 0.03;
       const gr = g.createRadialGradient(0, 0, n * 0.1, 0, 0, len);
       gr.addColorStop(0, 'rgba(255,255,255,0.55)');
       gr.addColorStop(1, 'rgba(255,255,255,0)');
@@ -441,7 +547,7 @@ function build() {
   scene.add(trail);
 
   // Comets, with tails that stream behind them along their ring.
-  const cometGeom = new THREE.SphereGeometry(COMET_R, 20, 14);
+  const cometGeom = new THREE.IcosahedronGeometry(COMET_R, 1);
   const cometMat = new THREE.MeshStandardMaterial({ color: PALETTE.red, emissive: PALETTE.red, emissiveIntensity: DARK ? 0.75 : 0.4 });
   const tailMat = pointsMat(0.62);
   const cometGlow = glowMat(PALETTE.red, 0.28 * GLOW);
@@ -463,9 +569,11 @@ function build() {
   const moteGeom = new THREE.OctahedronGeometry(0.3);
   const moteMat = new THREE.MeshStandardMaterial({ color: PALETTE.green, emissive: PALETTE.green, emissiveIntensity: DARK ? 1.3 : 0.45 });
   const moteGlow = glowMat(PALETTE.green, 0.22 * GLOW);
+  const moteRing = new THREE.RingGeometry(.44,.49,4);
+  const moteEdge = new THREE.MeshBasicMaterial({ color:PALETTE.green, side:THREE.DoubleSide });
   for (let i = 0; i < 6; i++) {
     const mesh = new THREE.Mesh(moteGeom, moteMat);
-    mesh.add(glowSprite(moteGlow, 2.6));
+    mesh.add(glowSprite(moteGlow, 2.6), new THREE.Mesh(moteRing,moteEdge));
     mesh.visible = false;
     scene.add(mesh);
     motes.push({ mesh, active: false });
@@ -543,12 +651,13 @@ function build() {
     // No MSAA on the composer's buffer: measured, it cost about a third of the frame rate.
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, camera));
-    composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.7, 0.45, 0.3));
+    composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.54, 0.45, 0.4));
     composer.addPass(new THREE.OutputPass());
   }
 }
 
 function resized() {
+  camera.clearViewOffset();
   fitCamera(RINGS[3] * 2 + 1.6, RINGS[3] * 2 + 1.6, { tilt: 1.2, margin: 0.98 });
   if (composer) { composer.setPixelRatio(Math.min(devicePixelRatio, 2)); composer.setSize(innerWidth, innerHeight); }
 }
@@ -786,10 +895,22 @@ function draw(dt) {
   const moving = state !== 'paused';
   const t = performance.now() / 1000;
 
+  // Frame the live orrery beside the title, then restore the full playfield.
+  if (state === 'title') {
+    const wide = camera.aspect > 1.2;
+    if (!camera.view?.enabled) camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth*.21 : 0,
+      wide ? 0 : innerHeight*.25, innerWidth, innerHeight);
+    const orbit = t*.48;
+    polar(radius, orbit, .5, player.position);
+    trailHistory.forEach((p,i) => polar(radius, orbit-i*.025, .5, p));
+  } else if (camera.view?.enabled) camera.clearViewOffset();
+  core.rotation.y += dt*.19;
   // The star pulses, and reddens while a flare gathers.
   const warning = beams.reduce((w, b) => b.active && !b.fired ? Math.max(w, b.age / BEAM_WARN) : w, 0);
   flareGlow = Math.max(0, flareGlow - dt * 2.5);
   coreMat.color.copy(C.yellow).lerp(C.red, Math.min(1, warning * 0.8 + flareGlow * 0.5));
+  coreMat.color.multiplyScalar(DARK ? 1.55 : 1.12);
+  limb.material.color.copy(coreMat.color);
   core.scale.setScalar(1 + Math.sin(t * 2.2) * 0.03 + flareGlow * 0.12);
   corona.scale.setScalar(1 + Math.sin(t * 1.3) * 0.08 + warning * 0.25 + flareGlow * 0.3);
   coronaMat.color.copy(C.orange).lerp(C.red, warning);
@@ -812,7 +933,7 @@ function draw(dt) {
 
   // The rings: yours glows.
   const ringEase = 1 - Math.exp(-10 * dt);
-  ringMeshes.forEach((mesh, i) => mesh.material.color.lerp(i === ring && state === 'playing' ? C.ringOn : C.muted, ringEase));
+  ringMeshes.forEach((mesh, i) => mesh.material.color.lerp(i === ring && (state === 'playing' || state === 'title') ? C.ringOn : C.muted, ringEase));
 
   // The player: squash on a hop, ghostly while phasing.
   hopSquash = Math.max(0, hopSquash - dt * 5);
@@ -848,6 +969,8 @@ function draw(dt) {
     if (!m.active) continue;
     m.mesh.rotation.y += dt * 3;
     m.mesh.rotation.x += dt * 1.3;
+    // Keep the pickup outline facing the camera as its crystal turns.
+    m.mesh.children[1].quaternion.copy(m.mesh.quaternion).invert().multiply(camera.quaternion);
     m.mesh.position.y = 0.5 + Math.sin(t * 4 + m.angle) * 0.12;
     const s = Math.min(1, m.age / 0.3);
     m.mesh.scale.setScalar(s);
