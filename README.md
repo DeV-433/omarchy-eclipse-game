@@ -1,4 +1,4 @@
-# Eclipse
+# Eclipse v1.0.0
 
 **Orbit a dying star. Hop between rings, dodge comets, outrun its flares.**
 
@@ -59,3 +59,20 @@ One hit and the star is eclipsed. A new level starts every 15 seconds, and each 
 ## License
 
 MIT
+
+## Regression tests
+
+Run these commands from the game folder on Omarchy with Chromium, npm and
+Node.js installed. The test uses the shared `../three.min.js` and an isolated
+browser profile. It never reads or changes your saved scores.
+
+```bash
+deps=$(mktemp -d)
+npm install --prefix "$deps" --ignore-scripts --no-save playwright-core@1.56.1
+NODE_PATH="$deps/node_modules" node tests/game.cjs
+```
+
+Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
+CI verifies the renderer checksum and runs the game in ultrawide and portrait
+windows. It exercises keyboard controls, long frames, pause, restart and saved
+scores. Game versions use major.minor.patch in the page metadata.
