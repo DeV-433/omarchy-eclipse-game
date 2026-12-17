@@ -82,7 +82,7 @@
   @keyframes arrive { from { opacity:0; transform:translateY(-10px) } }
   #title:not(.show) > div { transform:translateX(-6vw); }
   @media(prefers-reduced-motion:reduce) {
-    #title, #title *, #hud { animation:none !important; transition:none !important; }
+    #title, #title *, #hud, #score.bump { animation:none !important; transition:none !important; }
   }
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
@@ -184,6 +184,7 @@ const saved = {
 };
 
 // Seeded randomness, so #seed=1 plays the same round on every run.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const FIXED_SEED = launchParam('seed') !== null;
 const _seed = Number(launchParam('seed') ?? Date.now()) >>> 0;
 function randomStream(seed) {
@@ -921,11 +922,11 @@ function draw(dt) {
 
   // Keep the same moon and trail while the title shot pans to centre.
   if (state === 'title') {
-    titleAngle = (titleAngle + dt*.48) % (2*Math.PI);
+    if (!reducedMotion.matches) titleAngle = (titleAngle + dt*.48) % (2*Math.PI);
     polar(radius, titleAngle, .5, player.position);
     trailHistory.forEach((p,i) => polar(radius, titleAngle-i*.025, .5, p));
   }
-  if (state === 'playing' && framing > 0) framing = 1 - THREE.MathUtils.smootherstep(elapsed, 0, .78);
+  if (state === 'playing' && framing > 0) framing = reducedMotion.matches ? 0 : 1 - THREE.MathUtils.smootherstep(elapsed, 0, .78);
   if (framing > 0) {
     const wide = camera.aspect > 1.2;
     camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth*.21*framing : 0,
@@ -1138,7 +1139,7 @@ function frame() {
 
   if (typeof draw === 'function') draw(dt, _accumulator / STEP);
   $('score').textContent = formatScore(score);
-  shake = Math.max(0, shake - dt);
+  shake = reducedMotion.matches ? 0 : Math.max(0, shake - dt);
   const shakeX = (effectRandom() - 0.5) * shake, shakeY = (effectRandom() - 0.5) * shake;
   camera.position.x += shakeX;
   camera.position.y += shakeY;

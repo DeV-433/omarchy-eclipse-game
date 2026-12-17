@@ -32,7 +32,9 @@ function harness() {
     key('KeyA', 'P');
     check(state === 'paused', 'layout-aware pause');
     const frozen = score;
+    shake = 0.5;
     tick(1);
+    check(reducedMotion.matches ? shake === 0 : shake > 0, 'motion preference');
     check(score === frozen, 'pause');
     key('Escape');
     check(state === 'playing', 'resume');
@@ -87,6 +89,7 @@ function harness() {
     const errors = [];
     for (const [width, height, light] of [[1260, 540, false], [420, 720, true]]) {
       const page = await browser.newPage({ viewport: { width, height } });
+      await page.emulateMedia({ reducedMotion: light ? 'reduce' : 'no-preference' });
       page.on('pageerror', error => errors.push(error.message));
       page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
       const palette = light ? { mode: 'light', background: '#eff1f5', foreground: '#4c4f69', accent: '#1e66f5' } : {};
