@@ -1,0 +1,19 @@
+name: Regression tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Game Vibes renderer and run browser tests
+        run: |
+          export THREE_JS="$RUNNER_TEMP/three.min.js"
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/basecamp/omarchy/0a5bc4f10a3437b84b7739766c876c3cf923c907/default/games/vibes/three.min.js -o "$THREE_JS"
+          echo "c42075bf2cfe20f15be5659c2fd8993ed631ff0a513ef3bbfad09ad0c7c13f1c  $THREE_JS" | sha256sum -c -
+          npm install --prefix "$RUNNER_TEMP" --ignore-scripts --no-save playwright-core@1.56.1
+          CHROME="$(command -v google-chrome)" NODE_PATH="$RUNNER_TEMP/node_modules" node tests/game.cjs
