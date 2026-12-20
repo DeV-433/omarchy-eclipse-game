@@ -56,6 +56,63 @@ function harness() {
       }
     }
   };
+  // Render real Web Audio samples without relying on an output device or wall time.
+  window.checkAudio = async () => {
+    const rate = 48000;
+    const render = async (setup, interrupt) => {
+      _audio = new OfflineAudioContext(1, rate / 2, rate);
+      setup();
+      const paused = interrupt && _audio.suspend(.05);
+      const result = _audio.startRendering();
+      if (paused) {
+        await paused;
+        interrupt();
+        await _audio.resume();
+      }
+      const samples = (await result).getChannelData(0);
+      return (from, to) => samples.slice(from * rate, to * rate)
+        .reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
+    };
+    const launch = await render(startRound);
+    check(launch(0, .04) > .05 && launch(.13, .5) === 0, 'start cue while unlocking');
+    const levelUp = () => {
+      elapsed = 15;
+      level = 1;
+      update(STEP);
+    };
+    const chime = await render(levelUp);
+    check(chime(0, .04) > .01 && chime(.13, .16) > .01, 'two-note level cue');
+    const paused = await render(levelUp, () => show('paused'));
+    check(paused(0, .04) > .01 && paused(.065, .5) === 0, 'pause cancels scheduled note');
+    const muted = await render(() => {
+      show('playing');
+      noise(.4, .3, 900);
+    }, () => {
+      _pressed.add('m');
+      tick();
+      sound(440, .2, 'sine', 660, .2);
+    });
+    check(muted(0, .04) > .001 && muted(.065, .5) === 0, 'mute stops noise and blocks new tones');
+    _pressed.add('m');
+    tick();
+    const restart = await render(() => die('test'), startRound);
+    check(restart(0, .04) > .01 && restart(.19, .5) === 0, 'restart cuts death effects');
+    _audio = new OfflineAudioContext(1, rate * 2, rate);
+    elapsed = 76;
+    level = 6;
+    beamTimer = 0;
+    phaseT = 2;
+    update(STEP);
+    check(beams.filter(b => b.active).length === 2 && voices.size === 1, 'one warning for paired beams');
+    show('paused');
+    check(voices.size === 0, 'pause stops warning');
+    show('playing');
+    check(voices.size === 1, 'resume restores warning');
+    for (const beam of beams) if (beam.active) beam.age = BEAM_WARN;
+    update(STEP);
+    check([...voices.keys()].filter(source => source instanceof AudioBufferSourceNode).length === 1,
+      'one impact for paired beams');
+  };
   window.runChecks = stage => {
     check(state === 'title', 'expected title');
     if (stage === 'delayed') for (let i = 0; i < 3; i++) tick(0.1);
@@ -169,6 +226,10 @@ function harness() {
       const url = pathToFileURL(file).href + '#palette=' + encodeURIComponent(JSON.stringify(palette));
       const run = stage => page.evaluate(stage => window.runChecks(stage), stage);
       await page.goto(url);
+      if (!light) {
+        await page.evaluate(() => window.checkAudio());
+        await page.reload();
+      }
       if (light) {
         await page.evaluate(() => window.checkLayout());
       } else {
