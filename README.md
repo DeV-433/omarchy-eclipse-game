@@ -39,7 +39,9 @@ Your moon circles a star on one of four rings and never stops moving. Stay alive
 | <kbd>Esc</kbd> / <kbd>P</kbd> | Pause and resume; on the title screen, back to Game Vibes |
 | <kbd>Q</kbd> | While paused, back to Game Vibes |
 | <kbd>M</kbd> | Sound on or off |
-| <kbd>?</kbd> | Controls |
+| <kbd>?</kbd> | Show controls and pause an active round |
+
+Switching windows or hiding the game pauses your round. After returning or closing in-game help, press <kbd>Esc</kbd> or <kbd>P</kbd> to resume.
 
 ### What's out there
 
@@ -74,5 +76,5 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It exercises keyboard controls, long frames, pause, restart and saved
-scores. Game versions use major.minor.patch in the page metadata.
+windows. It checks HUD alignment, rapid taps at simulated 240 Hz, focus loss,
+hazard timing, long frames, pause, restart and saved scores. Game versions use major.minor.patch in the page metadata.

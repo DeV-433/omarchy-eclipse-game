@@ -33,6 +33,16 @@ function harness() {
       check(composer.passes[1].renderTargetBright.width * composer.passes[1].renderTargetBright.height < 170000,
         'bloom pixel budget');
     }
+    const bestText = $('best').textContent;
+    $('score').textContent = '789,123';
+    $('best').textContent = '1,234,567';
+    const mid = $('mid').getBoundingClientRect();
+    check(Math.abs(mid.left + mid.width / 2 - innerWidth / 2) < 1, 'HUD center');
+    const right = $('best').parentElement.getBoundingClientRect();
+    check(right.right <= innerWidth && (right.left >= mid.right || right.bottom <= mid.top), 'HUD overlap ' + innerWidth);
+    check($('score').getBoundingClientRect().right < right.left, 'score and best overlap');
+    $('score').textContent = '0';
+    $('best').textContent = bestText;
     const point = new THREE.Vector3();
     for (const f of [1, .5, 0]) {
       frameCamera(f);
@@ -86,6 +96,8 @@ function harness() {
         phaseT = 2;
         steps(120);
         check(level === Math.floor(second / 15) + 1, 'difficulty curve');
+        if (second === 32) check(beams.some(b => b.active && !b.fired), 'level 3 flare warning');
+        if (second === 47) check(mines.some(m => m.active && !m.armed), 'level 4 mine warning');
         trace.push([angle, score, level, comets.filter(c => c.active).map(c => [c.ring, c.angle])]);
       }
       return trace;
@@ -95,7 +107,39 @@ function harness() {
     check(state === 'over' && document.querySelector('#over.show'), 'game over');
     key('Space', ' ');
     check(state === 'playing' && score === 0, 'restart');
+    check(!shake && !moon.visible && !sparksAlive && !pGeom.drawRange.count, 'restart effects');
+    const tap = code => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { code, key: code }));
+    };
+    tap('ArrowUp');
+    tap('ArrowUp');
+    tap('ArrowRight');
+    tap('Space');
+    tick(1 / 240);
+    check(ring === 3 && charges === 0 && phaseT > 0 && elapsed === 0, 'first paint input');
+    tick(1 / 240);
+    check(throttle > 1 && ring === 3, 'brief boost');
+    tap('ArrowDown');
+    tap('ArrowUp');
     tick();
+    check(ring === 3, 'hop event order');
+    tap('ArrowDown');
+    window.dispatchEvent(new Event('blur'));
+    const lostFocusAt = elapsed;
+    tick(1);
+    check(state === 'paused' && elapsed === lostFocusAt, 'focus loss');
+    key('Escape');
+    tick();
+    check(ring === 3, 'stale hop after blur');
+    key('Slash', '?');
+    check(state === 'help', 'in-game help');
+    key('Escape');
+    check(state === 'paused', 'safe help exit');
+    key('KeyM', 'm');
+    check($('sound-status').textContent === 'Sound off', 'mute feedback');
+    key('KeyM', 'm');
+    check($('sound-status').textContent === 'Sound on', 'unmute feedback');
     const canvas = renderer.domElement;
     check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'canvas fit');
     check(!renderer.getContext().isContextLost(), 'WebGL context');
@@ -128,7 +172,7 @@ function harness() {
       if (light) {
         await page.evaluate(() => window.checkLayout());
       } else {
-        for (const [width, height] of [[320,568], [360,800], [768,1024], [720,720], [960,800],
+        for (const [width, height] of [[320,568], [360,800], [481,900], [640,960], [768,1024], [720,720], [960,800],
           [1024,768], [1440,900], [960,360], [1920,540], [3440,1440], [1260,540]]) {
           await page.setViewportSize({ width, height });
           await page.evaluate(() => window.checkLayout());

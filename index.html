@@ -9,7 +9,7 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
   canvas { display:block; width:100%; height:100%; }
-  #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; pointer-events: none; }
+  #hud { position: fixed; inset: 16px 20px auto 20px; display:grid; grid-template-columns:1fr auto 1fr; white-space:nowrap; pointer-events: none; }
   .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; }
   .screen.show { display: grid; }
   .screen button, .screen [data-click] { pointer-events: auto; }
@@ -19,19 +19,19 @@
   .dim { color: color-mix(in srgb, var(--foreground) 55%, var(--background)); }
   #help table { margin: 12px auto; text-align: left; }
   #score { color: var(--accent); display: inline-block; }
-  #score.bump { animation: bump .25s ease-out; }
-  @keyframes bump { 50% { transform: scale(1.3); } }
+  #score { justify-self:start; transform-origin:left; }
+  #hud > :last-child { justify-self:end; }
+  #sound-status { position:fixed; inset:auto 0 4vh; text-align:center; opacity:0; pointer-events:none; }
+  #sound-status span { background:var(--background); padding:.4em .8em; }
   #mid { display: flex; gap: 22px; align-items: center; }
   #combo { color: var(--yellow); min-width: 3ch; }
   .pip { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--accent); margin: 0 3px; vertical-align: middle; }
   .pip.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
   #banner { position: fixed; top: 18%; left: 0; right: 0; text-align: center; font-size: 38px; letter-spacing: 8px; color: var(--accent); opacity: 0; pointer-events: none; }
-  #banner.pop { animation: pop 1.6s ease-out; }
   #banner.warn { color: var(--red); }
   .edge { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
   #danger { background: radial-gradient(ellipse at center, transparent 50%, color-mix(in srgb, var(--red) 70%, transparent) 100%); }
   #phase { background: radial-gradient(ellipse at center, transparent 58%, color-mix(in srgb, var(--cyan) 60%, transparent) 100%); }
-  @keyframes pop { 0% { opacity: 0; transform: scale(.8); } 15% { opacity: 1; transform: scale(1.06); } 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
 
   :root { --bright: #f2f5ff; }
   #hud { align-items:center; font-size:clamp(12px,1.9vmin,18px); letter-spacing:.08em; text-transform:uppercase; }
@@ -108,7 +108,7 @@
   @keyframes arrive { from { opacity:0; transform:translateY(-10px) } }
   #title:not(.show) > div { transform:translateX(-6vw); }
   @media(prefers-reduced-motion:reduce) {
-    #title, #title *, #hud, #score.bump { animation:none !important; transition:none !important; }
+    #title, #title *, #hud { animation:none !important; transition:none !important; }
   }
 </style>
 <!-- three.js 0.180 and its bloom passes, as one global THREE. Game Vibes keeps
@@ -157,6 +157,7 @@
   </table>
   <p class="dim">Press any key to close</p>
 </div></div>
+<div id="sound-status" role="status"><span></span></div>
 
 <script type="module">
 
@@ -174,12 +175,11 @@ const PALETTE = themed({
 });
 const BEST_IS = 'higher';                 // 'lower' for times and move counts: then only a won round can set it
 const formatScore = value => Math.floor(value).toLocaleString();
-const KEY_REPEAT = false;                 // true: a held move key repeats, for cursors on boards and cards
 
 // =============================================================================
 // THE FRAME, PART ONE: what the game builds on. Keep it; change only ACTIONS, the camera,
 // the lights and the fog. The game may use: renderer, scene, camera, sun, fitCamera, saved,
-// FIXED_SEED, random, isHeld, wasPressed, pointer, wasClicked, pick, pickPlane, sound, noise,
+// FIXED_SEED, random, isHeld, wasPressed, sound, noise,
 // score, best, state, shake, $. Names starting with _ are the frame's alone.
 // =============================================================================
 
@@ -260,8 +260,7 @@ let resizePending = true;
 addEventListener('resize', () => { resizePending = true; });
 document.fonts.ready.then(() => { resizePending = true; });
 
-// Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
-// frame for the screens, and once per simulation step inside update(), so a press is never lost or doubled.
+// Keep discrete hops in event order, even when several land between frames.
 const ACTIONS = {
   left: ['ArrowLeft', 'a'], right: ['ArrowRight', 'd'], up: ['ArrowUp', 'w'], down: ['ArrowDown', 's'],
   action: ['Space', 'Enter'], pause: ['Escape', 'p'], leave: ['q'], mute: ['m'], help: ['/', '?'],
@@ -270,45 +269,59 @@ const keyBinding = event => {
   const key = event.key.toLowerCase();
   return /^[a-z/?]$/.test(key) ? key : event.code;
 };
-const _held = new Map(), _pressed = new Set(), _stepPressed = new Set();
-let _inStep = false;
+const bindings = new Set(Object.values(ACTIONS).flat());
+const _held = new Map(), _pressed = new Set(), hops = [];
+let clicked = false, boostTap = false, brakeTap = false;
 function isHeld(action) {
   for (const key of _held.values()) if (ACTIONS[action].includes(key)) return true;
   return false;
 }
-const wasPressed = action => ACTIONS[action].some(key => (_inStep ? _stepPressed : _pressed).has(key));
+const wasPressed = action => ACTIONS[action].some(key => _pressed.has(key));
 addEventListener('keydown', event => {
-  const key = (event.repeat && _held.get(event.code)) || keyBinding(event);
-  if (Object.values(ACTIONS).flat().includes(key)) event.preventDefault();
-  const moving = ['left', 'right', 'up', 'down'].some(action => ACTIONS[action].includes(key));
-  if (!event.repeat || (KEY_REPEAT && moving)) { _pressed.add(key); _stepPressed.add(key); }
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+  const key = keyBinding(event);
+  if (bindings.has(key)) event.preventDefault();
+  if (event.repeat) return;
+  _pressed.add(key);
   _held.set(event.code, key);
+  if (state === 'playing') {
+    if (ACTIONS.up.includes(key)) hops.push(1);
+    if (ACTIONS.down.includes(key)) hops.push(-1);
+    if (ACTIONS.right.includes(key)) boostTap = true;
+    if (ACTIONS.left.includes(key)) brakeTap = true;
+  }
   _unlockSound();
 });
 addEventListener('keyup', event => _held.delete(event.code));
-addEventListener('blur', () => _held.clear());
-
-// The mouse, for games that want it. pointer.x/y run -1..1 across the window; wasClicked(button) works
-// like wasPressed (0 left, 1 middle, 2 right); pick(objects) is the nearest hit under the pointer, or null.
-const pointer = new THREE.Vector2(), _clicks = new Set(), _stepClicks = new Set(), _raycaster = new THREE.Raycaster();
-const wasClicked = (button = 0) => (_inStep ? _stepClicks : _clicks).has(button);
-renderer.domElement.addEventListener('pointermove', event => pointer.set(event.clientX / innerWidth * 2 - 1, -(event.clientY / innerHeight) * 2 + 1));
-renderer.domElement.addEventListener('pointerdown', event => { _clicks.add(event.button); _stepClicks.add(event.button); _unlockSound(); });
+renderer.domElement.addEventListener('pointerdown', event => {
+  if (event.button === 0) clicked = true;
+  _unlockSound();
+});
 renderer.domElement.addEventListener('contextmenu', event => event.preventDefault());
-document.addEventListener('mousedown', event => { if (event.target.closest('button')) event.preventDefault(); });  // a clicked button must not keep focus for Space
-function pick(objects) {
-  _raycaster.setFromCamera(pointer, camera);
-  return _raycaster.intersectObjects(objects, true)[0] ?? null;
+
+function loseFocus() {
+  _held.clear();
+  _pressed.clear();
+  hops.length = 0;
+  clicked = boostTap = brakeTap = false;
+  _accumulator = 0;
+  if (state === 'playing') show('paused');
 }
-function pickPlane(y = 0) {
-  _raycaster.setFromCamera(pointer, camera);
-  return _raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
-}
+addEventListener('blur', loseFocus);
+document.addEventListener('visibilitychange', () => { if (document.hidden) loseFocus(); });
 
 // Sound, synthesized so the game stays one file. Browsers allow it only after a key press or click.
-let _audio = null, _muted = saved.get('muted', false);
+let _audio = null, masterGain, _muted = saved.get('muted', false);
 function _unlockSound() {
-  try { _audio ??= new AudioContext(); _audio.resume(); } catch {}
+  try {
+    if (!_audio) {
+      _audio = new AudioContext({ latencyHint: 'interactive' });
+      masterGain = _audio.createGain();
+      masterGain.gain.value = _muted ? 0 : 1;
+      masterGain.connect(_audio.destination);
+    }
+    if (_audio.state === 'suspended') _audio.resume();
+  } catch {}
 }
 function sound(freq = 440, seconds = 0.1, type = 'square', slideTo = freq, volume = 0.15) {
   if (_muted || _audio?.state !== 'running') return;
@@ -318,7 +331,7 @@ function sound(freq = 440, seconds = 0.1, type = 'square', slideTo = freq, volum
   osc.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t + seconds);
   gain.gain.setValueAtTime(volume, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-  osc.connect(gain).connect(_audio.destination);
+  osc.connect(gain).connect(masterGain);
   osc.start(t);
   osc.stop(t + seconds);
 }
@@ -334,7 +347,7 @@ function noise(seconds = 0.15, volume = 0.2, tone = 2000) {
   filter.frequency.value = tone;
   gain.gain.setValueAtTime(volume, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-  source.connect(filter).connect(gain).connect(_audio.destination);
+  source.connect(filter).connect(gain).connect(masterGain);
   source.start(t);
 }
 
@@ -399,7 +412,7 @@ let starsB, nebula, limb, starGlow, starRays, playerGlow, beamGlowMat, shocks = 
 const GLOW = DARK ? 1 : 0.55;
 let player, playerMat, playerHalo, ringMeshes = [], core, coreMat, corona, coronaMat, moon, stars;
 let comets = [], motes = [], mines = [], beams = [];
-let trail, tails, trailHistory = [];
+let trail, tails, trailHistory = [], trailHead = 0, trailStep = 0;
 const MAX_COMETS = 30, TRAIL_N = 40, TAIL_N = 30, PARTICLES = 700;
 let pGeom, pPos, pCol, pVel, pLife, pMaxLife, pBase = [], pNext = 0, sparksAlive = false;
 
@@ -781,13 +794,16 @@ function shockwave(pos, color, to, life = 0.45, from = 0.3, strength = 0.9) {
   s.mesh.visible = true;
 }
 
+let bannerAnimation, scoreAnimation, soundAnimation;
 function banner(text, warn = false) {
   const el = $('banner');
   el.textContent = text;
   el.classList.toggle('warn', warn);
-  el.classList.remove('pop');
-  void el.offsetWidth;
-  el.classList.add('pop');
+  bannerAnimation?.cancel();
+  bannerAnimation = el.animate({
+    opacity: [0, 1, 1, 0], offset: [0, .15, .7, 1],
+    transform: reducedMotion.matches ? ['none'] : ['scale(.8)', 'scale(1.06)', 'scale(1)', 'scale(1)']
+  }, { duration: 1600, easing: 'ease-out' });
 }
 
 let titleAngle = -Math.PI / 2, framing = 1;
@@ -800,12 +816,22 @@ function reset() {
   for (const m of mines) m.group.visible = false;
   for (const b of beams) b.group.visible = false;
   for (const s of shocks) s.mesh.visible = false;
+  bannerAnimation?.cancel();
+  scoreAnimation?.cancel();
+  shake = moonT = 0;
+  pNext = 0;
+  pLife.fill(0);
+  sparksAlive = false;
+  pGeom.setDrawRange(0, 0);
   elapsed = 0; score = 0; level = 1;
   ring = 1; radius = RINGS[1]; angle = launching ? titleAngle : -Math.PI / 2; throttle = 1;
   phaseT = 0; charges = 1; moteCount = 0; combo = 1; comboT = 0;
-  cometTimer = 3; beamTimer = 22; mineTimer = 40; moteTimer = 0.3; hopSquash = 0;
+  cometTimer = 3; moteTimer = 0.3; hopSquash = 0;
+  // These countdowns begin at the level change. Let the announcement finish first.
+  beamTimer = mineTimer = 1.8;
   player.visible = true;
   polar(radius, angle, 0.5, player.position);
+  trailHead = trailStep = 0;
   if (!launching) trailHistory = Array.from({ length: TRAIL_N }, () => player.position.clone());
 }
 
@@ -863,6 +889,25 @@ function struck(cause) {
   return true;
 }
 
+// Show the new target ring and phase on the next paint, even above 120 Hz.
+function applyActions() {
+  for (const dir of hops) {
+    if (ring + dir >= 0 && ring + dir < RINGS.length) {
+      ring += dir; hopSquash = 1;
+      shockwave(player.position, PALETTE.accent, 1.5, 0.35, 0.4, 0.7);
+      sound(dir > 0 ? 520 : 660, 0.07, 'triangle', dir > 0 ? 390 : 880, 0.07);
+    } else sound(110, 0.06, 'square', 90, 0.05);
+  }
+  if (wasPressed('action')) {
+    if (charges > 0 && phaseT <= 0) {
+      charges--; phaseT = 0.65;
+      sound(900, 0.35, 'sine', 200, 0.1);
+      burst(player.position, PALETTE.cyan, 30, 3, 0.6);
+      shockwave(player.position, PALETTE.cyan, 2.4, 0.5, 0.5, 1);
+    } else sound(120, 0.08, 'square', 100, 0.05);
+  }
+}
+
 function update(dt) {
   elapsed += dt;
   score += dt * 10;
@@ -875,28 +920,17 @@ function update(dt) {
     setTimeout(() => sound(784, 0.2, 'triangle', 1046, 0.08), 120);
   }
 
-  // Input: hop rings, throttle, phase.
-  for (const [action, dir] of [['up', 1], ['down', -1]]) {
-    if (!wasPressed(action)) continue;
-    if (ring + dir >= 0 && ring + dir < RINGS.length) {
-      ring += dir; hopSquash = 1;
-      shockwave(player.position, PALETTE.accent, 1.5, 0.35, 0.4, 0.7);
-      sound(dir > 0 ? 520 : 660, 0.07, 'triangle', dir > 0 ? 390 : 880, 0.07);
-    } else sound(110, 0.06, 'square', 90, 0.05);
-  }
-  throttle = damp(throttle, isHeld('right') ? 1.75 : isHeld('left') ? 0.45 : 1, 7, dt);
-  if (wasPressed('action')) {
-    if (charges > 0 && phaseT <= 0) {
-      charges--; phaseT = 0.65;
-      sound(900, 0.35, 'sine', 200, 0.1);
-      burst(player.position, PALETTE.cyan, 30, 3, 0.6);
-      shockwave(player.position, PALETTE.cyan, 2.4, 0.5, 0.5, 1);
-    } else sound(120, 0.08, 'square', 100, 0.05);
-  }
-
+  throttle = damp(throttle, boostTap || isHeld('right') ? 1.75 : brakeTap || isHeld('left') ? 0.45 : 1, 7, dt);
+  boostTap = brakeTap = false;
   radius = damp(radius, RINGS[ring], 16, dt);
   angle += BASE_SPEED * throttle / radius * dt;
   polar(radius, angle, 0.5, player.position);
+  // Sample at 60 Hz so trail length stays stable from slow to high-refresh displays.
+  if (++trailStep === 2) {
+    trailStep = 0;
+    trailHead = (trailHead + TRAIL_N - 1) % TRAIL_N;
+    trailHistory[trailHead].copy(player.position);
+  }
   phaseT = Math.max(0, phaseT - dt);
   if ((comboT -= dt) <= 0) combo = 1;
 
@@ -938,14 +972,19 @@ function update(dt) {
     if (!m.active) continue;
     m.age += dt;
     if (m.age > MOTE_LIFE) { m.active = false; m.mesh.visible = false; burst(m.mesh.position, PALETTE.green, 8, 1.5, 0.4); continue; }
-    if (m.mesh.position.distanceTo(player.position) < PLAYER_R + 0.45) {
+    // The crystal's vertical bob is cosmetic and depends on render time.
+    const dx = m.mesh.position.x - player.position.x, dz = m.mesh.position.z - player.position.z;
+    if (dx * dx + dz * dz < (PLAYER_R + 0.45) ** 2) {
       m.active = false; m.mesh.visible = false;
       combo = comboT > 0 ? Math.min(8, combo + 1) : 1; comboT = 4;
       score += 50 * combo; moteCount++;
       burst(m.mesh.position, PALETTE.green, 24, 3.5, 0.7);
       shockwave(m.mesh.position, PALETTE.green, 1.8, 0.45, 0.3, 0.9);
       sound(660 + combo * 90, 0.1, 'triangle', 990 + combo * 120, 0.09);
-      $('score').classList.remove('bump'); void $('score').offsetWidth; $('score').classList.add('bump');
+      if (!reducedMotion.matches) {
+        scoreAnimation?.cancel();
+        scoreAnimation = $('score').animate({ transform: ['scale(1)', 'scale(1.3)', 'scale(1)'] }, 250);
+      }
       if (moteCount % 4 === 0 && charges < 3) { charges++; banner('PHASE CHARGED'); sound(880, 0.25, 'sine', 1760, 0.07); }
     }
   }
@@ -991,7 +1030,7 @@ function update(dt) {
 
 let _hudCombo = '', _hudCharges = '', _hudLevel = '', _hudDanger = 0, _hudPhase = 0;
 function draw(dt) {
-  const moving = state !== 'paused';
+  const moving = state !== 'paused' && state !== 'help';
   const t = performance.now() / 1000;
 
   // Keep the same moon and trail while the title shot pans to centre.
@@ -1042,11 +1081,11 @@ function draw(dt) {
   playerHalo.material.color.copy(phaseT > 0 ? C.cyan : C.accent);
   playerGlow.material.color.copy(playerHalo.material.color);
   playerGlow.material.opacity = GLOW * (phaseT > 0 ? 0.7 : 0.45 + Math.sin(t * 4) * 0.08);
-  if (moving && state === 'playing') {
-    trailHistory.unshift(trailHistory.pop().copy(player.position));
-  }
   const tp = trail.geometry.attributes.position;
-  trailHistory.forEach((p, i) => tp.setXYZ(i, p.x, p.y, p.z));
+  for (let i = 0; i < TRAIL_N; i++) {
+    const p = i === 0 ? player.position : trailHistory[(trailHead + i) % TRAIL_N];
+    tp.setXYZ(i, p.x, p.y, p.z);
+  }
   tp.needsUpdate = true;
   trail.visible = player.visible;
 
@@ -1133,7 +1172,7 @@ function draw(dt) {
   // The edges of the screen redden while a flare gathers, and turn cyan while phasing.
   const danger = state === 'playing' ? Math.min(0.85, warning * 0.5 + flareGlow * 0.6) : 0;
   const phasing = state === 'playing' && phaseT > 0 ? 0.6 : 0;
-  if (Math.abs(danger - _hudDanger) > 0.01) $('danger').style.opacity = _hudDanger = danger;
+  if (Math.abs(danger - _hudDanger) > 0.01 || (!danger && _hudDanger)) $('danger').style.opacity = _hudDanger = danger;
   if (phasing !== _hudPhase) $('phase').style.opacity = _hudPhase = phasing;
 
   // HUD.
@@ -1160,8 +1199,6 @@ function show(next) {
 
 function startRound() {
   reset();
-  _stepPressed.clear();               // the key that started the round is not its first move
-  _stepClicks.clear();
   show('playing');
   sound(440, 0.12, 'square', 880);
 }
@@ -1186,36 +1223,44 @@ let _accumulator = 0, lastScreen, lastScore;
 function frame() {
   const dt = Math.min(_clock.getDelta(), 0.1);       // a hidden window must not leap ahead
 
-  if (wasPressed('mute')) { _muted = !_muted; saved.set('muted', _muted); }
+  if (wasPressed('mute')) {
+    _muted = !_muted;
+    if (masterGain) masterGain.gain.setTargetAtTime(_muted ? 0 : 1, _audio.currentTime, .005);
+    saved.set('muted', _muted);
+    const status = $('sound-status');
+    status.firstElementChild.textContent = _muted ? 'Sound off' : 'Sound on';
+    soundAnimation?.cancel();
+    soundAnimation = status.animate({ opacity: [1, 1, 0], offset: [0, .8, 1] }, 1200);
+  }
   if (state === 'help') {
-    if (_pressed.size) show(_helpFrom);
-  } else if (wasPressed('help') && state !== 'playing') {
-    _helpFrom = state;
+    if (_pressed.size || clicked) show(_helpFrom);
+  } else if (wasPressed('help')) {
+    _helpFrom = state === 'playing' ? 'paused' : state;
     show('help');
   } else if ((state === 'title' || state === 'over' || state === 'won') && wasPressed('pause') && history.length > 1) {
     history.back();                                      // back to Game Vibes, which opened the game
   } else if (state === 'title' || state === 'over' || state === 'won') {
-    const kept = typeof screenInput === 'function' && [..._pressed].some(code => screenInput(code));
-    if (!kept && (wasPressed('action') || wasClicked(0))) startRound();
+    if (wasPressed('action') || clicked) startRound();
   } else if (state === 'paused') {
     if (wasPressed('pause')) show('playing');
     else if (wasPressed('leave') && history.length > 1) history.back();   // back to Game Vibes, mid-round
   } else if (wasPressed('pause')) {
     show('paused');
   } else {
+    applyActions();
     _accumulator += dt;
     for (let steps = 0; _accumulator >= STEP && steps < 12 && state === 'playing'; steps++) {
-      _inStep = true;
       update(STEP);
-      _inStep = false;
-      _stepPressed.clear();
-      _stepClicks.clear();
       _accumulator -= STEP;
     }
   }
-  if (state !== 'playing') { _accumulator = 0; _stepPressed.clear(); _stepClicks.clear(); }
+  if (state !== 'playing') {
+    _accumulator = 0;
+    boostTap = brakeTap = false;
+  }
+  hops.length = 0;
   _pressed.clear();
-  _clicks.clear();
+  clicked = false;
 
   if (!innerWidth || !innerHeight) return;
   shake = reducedMotion.matches ? 0 : Math.max(0, shake - dt);
