@@ -19,6 +19,33 @@ function harness() {
     window.dispatchEvent(new KeyboardEvent('keyup', { code, key }));
   }
   const steps = n => { for (let i = 0; i < n && state === 'playing'; i++) update(STEP); };
+  window.checkLayout = () => {
+    window.dispatchEvent(new Event('resize'));
+    tick();
+    const copy = document.querySelector('#title > div');
+    check(copy.scrollWidth <= copy.clientWidth && copy.scrollHeight <= copy.clientHeight,
+      `title overflow at ${innerWidth}×${innerHeight}`);
+    const canvas = renderer.domElement;
+    check(canvas.clientWidth === innerWidth && canvas.clientHeight === innerHeight, 'canvas fit');
+    check(canvas.width * canvas.height <= 3200000, 'pixel budget');
+    if (composer) {
+      check(Math.abs(composer.readBuffer.width - canvas.width) < 1, 'composer size');
+      check(composer.passes[1].renderTargetBright.width * composer.passes[1].renderTargetBright.height < 170000,
+        'bloom pixel budget');
+    }
+    const point = new THREE.Vector3();
+    for (const f of [1, .5, 0]) {
+      frameCamera(f);
+      for (let i = 0; i < 360; i++) {
+        polar(9.3, i * Math.PI / 180, 0, point).project(camera);
+        const x = (1 + point.x) * innerWidth / 2, y = (1 - point.y) * innerHeight / 2;
+        check(Math.abs(point.x) < 1 && Math.abs(point.y) < 1, 'cropped orbit');
+        if (!f) check(y > $('hud').offsetTop + $('hud').offsetHeight, 'HUD overlaps dial');
+        if (f === 1) check(innerWidth > 1.2 * innerHeight
+          ? x > copy.offsetLeft + copy.offsetWidth : y < copy.offsetTop, 'title overlaps dial');
+      }
+    }
+  };
   window.runChecks = stage => {
     check(state === 'title', 'expected title');
     if (stage === 'delayed') for (let i = 0; i < 3; i++) tick(0.1);
@@ -33,7 +60,9 @@ function harness() {
     check(state === 'paused', 'layout-aware pause');
     const frozen = score;
     shake = 0.5;
+    const pausedFrame = renderer.info.render.frame;
     tick(1);
+    check(renderer.info.render.frame === pausedFrame, 'paused scene redrawn');
     check(reducedMotion.matches ? shake === 0 : shake > 0, 'motion preference');
     check(score === frozen, 'pause');
     key('Escape');
@@ -88,7 +117,7 @@ function harness() {
       args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
     const errors = [];
     for (const [width, height, light] of [[1260, 540, false], [420, 720, true]]) {
-      const page = await browser.newPage({ viewport: { width, height } });
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: light ? 2 : 1 });
       await page.emulateMedia({ reducedMotion: light ? 'reduce' : 'no-preference' });
       page.on('pageerror', error => errors.push(error.message));
       page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
@@ -96,6 +125,15 @@ function harness() {
       const url = pathToFileURL(file).href + '#palette=' + encodeURIComponent(JSON.stringify(palette));
       const run = stage => page.evaluate(stage => window.runChecks(stage), stage);
       await page.goto(url);
+      if (light) {
+        await page.evaluate(() => window.checkLayout());
+      } else {
+        for (const [width, height] of [[320,568], [360,800], [768,1024], [720,720], [960,800],
+          [1024,768], [1440,900], [960,360], [1920,540], [3440,1440], [1260,540]]) {
+          await page.setViewportSize({ width, height });
+          await page.evaluate(() => window.checkLayout());
+        }
+      }
       console.log(await run('round'));
       await page.reload();
       await run('reload');

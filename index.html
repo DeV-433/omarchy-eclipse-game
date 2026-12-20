@@ -8,7 +8,7 @@
 <meta name="description" content="Orbit a dying star: hop rings, dodge comets, outrun its flares">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
-  canvas { display: block; }
+  canvas { display:block; width:100%; height:100%; }
   #hud { position: fixed; inset: 16px 20px auto 20px; display: flex; justify-content: space-between; pointer-events: none; }
   .screen { position: fixed; inset: 0; display: none; place-items: center; text-align: center; pointer-events: none; }
   .screen.show { display: grid; }
@@ -64,8 +64,8 @@
   #over h1 { font:normal 6vmin Georgia,serif; letter-spacing:.18em; }
   #title { justify-items:start; text-align:left; background:linear-gradient(90deg,#040617eb, #060a1ed9 32%, transparent 57%); }
   #title > div { margin-left:6vw; padding:0; width:38vw; }
-  #title h1 { font:normal 6.6vw/1.2 Georgia,serif; letter-spacing:.1em; }
-  #title em { font:normal 1.55vmin monospace; letter-spacing:.38em; color:#ffcf91; }
+  #title h1 { font:normal min(6.6vw, 13vh)/1.2 Georgia,serif; letter-spacing:.1em; }
+  #title em { font:normal clamp(10px,1.55vmin,18px) monospace; letter-spacing:.38em; color:#ffcf91; }
   #title p { max-width:36ch; line-height:1.65; }
   #title strong { margin-top:2vmin; color:#ffda99; border-block:1px solid #ffcf91aa; }
   @media(max-aspect-ratio: 6/5) {
@@ -73,6 +73,32 @@
     #title > div { width:94vw; margin:0 0 5vh; }
     #title p { margin:1vmin auto; }
     #title h1 { font-size:12vmin; }
+  }
+
+  .screen > div { box-sizing:border-box; max-width:100vw; overflow:auto; }
+  #title > div { max-width:74vh; }
+  #help > div { pointer-events:auto; }
+  @media(max-aspect-ratio:6/5) {
+    #title > div { max-width:none; margin-bottom:3vh; }
+    #title h1 { font-size:min(12vw,9vh); margin-bottom:1vh; }
+    #title p { font-size:clamp(12px,1.85vh,19px); line-height:1.4; }
+  }
+  @media(min-aspect-ratio:2/1) {
+    #hud { max-width:170vh; margin-inline:auto; }
+    #hud::before { inset-inline:-50vw; }
+  }
+  @media(max-width:480px) {
+    #hud { display:grid; grid-template-columns:1fr auto; row-gap:4px; }
+    #mid { grid-row:2; grid-column:1/-1; justify-self:center; gap:12px; }
+    #banner { font-size:5vw; letter-spacing:.1em; }
+  }
+  @media(max-height:440px) {
+    #hud { top:4px; }
+    #title h1, #help h1 { margin-bottom:4px; }
+    #title p { line-height:1.25; }
+    #help table { margin:4px auto; border-spacing:1vmin 0; }
+    #help > div { padding:2vmin; }
+    #over p { margin:3px 0; }
   }
 
   /* Keep the live scene visible while the title leaves. */
@@ -202,15 +228,19 @@ const effectRandom = randomStream(_seed ^ 0x9e3779b9);
 // Without WebGL nothing can draw, so say so in the window rather than show a title screen that never starts.
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer = new THREE.WebGLRenderer({ antialias: PALETTE.mode !== 'dark' });
 } catch (error) {
   for (const screen of document.querySelectorAll('.screen, #hud')) screen.remove();
   document.body.insertAdjacentHTML('beforeend', '<div class="screen show"><div><h1>NO 3D</h1><p>This game needs WebGL, and the browser could not start it on this computer.</p><p class="dim"></p></div></div>');
   document.querySelector('.screen .dim').textContent = error.message;
   throw error;
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
+// Bound the two HDR buffers on HiDPI and large monitors. CSS and input stay in logical pixels.
+function sizeRenderer() {
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+  renderer.setDrawingBufferSize(w, h, Math.min(devicePixelRatio, 2, Math.sqrt(3200000 / (w * h))));
+}
+sizeRenderer();
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.prepend(renderer.domElement);
 
@@ -226,35 +256,9 @@ const sun = new THREE.DirectionalLight('#ffffff', _light ? 1.2 : 1.5);
 sun.position.set(6, 15, 8);
 scene.add(sun);
 
-// Aim the camera down at a width × depth area around target, tilted from the horizontal, and back it
-// off until all four corners of the area are inside the window with a margin. Call it from resized().
-function fitCamera(width, depth, { tilt = 0.9, target = [0, 0, 0], margin = 0.9 } = {}) {
-  const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => new THREE.Vector3(target[0] + x * width / 2, target[1], target[2] + z * depth / 2));
-  const place = distance => {
-    camera.position.set(target[0], target[1] + distance * Math.sin(tilt), target[2] + distance * Math.cos(tilt));
-    camera.lookAt(...target);
-    camera.updateMatrixWorld();
-  };
-  const fits = () => corners.every(corner => {
-    if (corner.clone().applyMatrix4(camera.matrixWorldInverse).z >= 0) return false;   // behind the camera
-    const p = corner.clone().project(camera);
-    return Math.abs(p.x) <= margin && Math.abs(p.y) <= margin;
-  });
-  let near = 0.5, far = 1000;
-  for (let i = 0; i < 40; i++) {
-    const distance = (near + far) / 2;
-    place(distance);
-    if (fits()) far = distance; else near = distance;
-  }
-  place(far);
-}
-
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  if (typeof resized === 'function') resized();
-});
+let resizePending = true;
+addEventListener('resize', () => { resizePending = true; });
+document.fonts.ready.then(() => { resizePending = true; });
 
 // Keys. isHeld() is what is down now. wasPressed() is what went down since it was last asked: once per
 // frame for the screens, and once per simulation step inside update(), so a press is never lost or doubled.
@@ -268,7 +272,10 @@ const keyBinding = event => {
 };
 const _held = new Map(), _pressed = new Set(), _stepPressed = new Set();
 let _inStep = false;
-const isHeld = action => [..._held.values()].some(key => ACTIONS[action].includes(key));
+function isHeld(action) {
+  for (const key of _held.values()) if (ACTIONS[action].includes(key)) return true;
+  return false;
+}
 const wasPressed = action => ACTIONS[action].some(key => (_inStep ? _stepPressed : _pressed).has(key));
 addEventListener('keydown', event => {
   const key = (event.repeat && _held.get(event.code)) || keyBinding(event);
@@ -386,12 +393,14 @@ function glowSprite(material, scale) {
 }
 
 let composer = null;
+// EffectComposer retains its initial pixel ratio across monitor changes.
+const composerPixelRatio = renderer.getPixelRatio();
 let starsB, nebula, limb, starGlow, starRays, playerGlow, beamGlowMat, shocks = [];
 const GLOW = DARK ? 1 : 0.55;
 let player, playerMat, playerHalo, ringMeshes = [], core, coreMat, corona, coronaMat, moon, stars;
 let comets = [], motes = [], mines = [], beams = [];
-let trail, trailHistory = [];
-const TRAIL_N = 40, TAIL_N = 30, PARTICLES = 700;
+let trail, tails, trailHistory = [];
+const MAX_COMETS = 30, TRAIL_N = 40, TAIL_N = 30, PARTICLES = 700;
 let pGeom, pPos, pCol, pVel, pLife, pMaxLife, pBase = [], pNext = 0, sparksAlive = false;
 
 // Round state.
@@ -409,15 +418,30 @@ function turbulence(size, seed) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       grid[i] = seed / 4294967296;
     }
-    for (let y = 0; y < size; y++) {
-      const v = y * cells / size, row = Math.floor(v) * cells, next = (row + cells) % grid.length;
-      const fy = v % 1, ty = fy * fy * (3 - 2 * fy);
+    // Each scanline uses the same horizontal noise weights.
+    const weights = new Float64Array(size);
+    for (let x = 0; x < size; x++) {
+      const f = (x * cells / size) % 1;
+      weights[x] = f * f * (3 - 2 * f);
+    }
+    // Reuse interpolated rows until the next cell boundary. Both axes
+    // sample the same power-of-two grid, so they share the weights.
+    let upper = new Float64Array(size), lower = new Float64Array(size);
+    function fillRow(row, output) {
       for (let x = 0; x < size; x++) {
-        const u = x * cells / size, i = Math.floor(u), j = (i + 1) % cells;
-        const fx = u % 1, tx = fx * fx * (3 - 2 * fx);
-        const a = grid[row+i] * (1-tx) + grid[row+j] * tx;
-        const b = grid[next+i] * (1-tx) + grid[next+j] * tx;
-        field[y*size+x] += (a * (1-ty) + b * ty) * weight;
+        const i = Math.floor(x * cells / size), j = (i + 1) % cells;
+        output[x] = grid[row+i] * (1-weights[x]) + grid[row+j] * weights[x];
+      }
+    }
+    fillRow(0, lower);
+    for (let y = 0; y < size; y++) {
+      if (y % (size / cells) === 0) {
+        const swap = upper; upper = lower; lower = swap;
+        fillRow(((y * cells / size + 1) % cells) * cells, lower);
+      }
+      const ty = weights[y];
+      for (let x = 0; x < size; x++) {
+        field[y*size+x] += (upper[x] * (1-ty) + lower[x] * ty) * weight;
       }
     }
   }
@@ -433,7 +457,7 @@ function paintSpace(g, n) {
   const c = new THREE.Color();
   for (let i = 0; i < cloud.length; i++) {
     const x = (i % n) / n - .5, y = Math.floor(i / n) / n - .5;
-    const r = Math.hypot(x,y);
+    const r = Math.sqrt(x*x+y*y);
     const band = y + .42*x + (dust[i]-.55)*.45;
     const density = Math.exp(-band*band*68) * Math.max(0, cloud[i]-.34) * Math.min(1, r*6);
     const fade = THREE.MathUtils.smoothstep(r,.34,.49);
@@ -566,6 +590,8 @@ function build() {
   for (let i = 0; i < TRAIL_N; i++) mix(PALETTE.accent, PALETTE.background, i / TRAIL_N).toArray(trailCol, i * 3);
   trailGeom.setAttribute('color', new THREE.BufferAttribute(trailCol, 3));
   trail = new THREE.Points(trailGeom, pointsMat(0.6));
+  trail.frustumCulled = false;
+  trailGeom.attributes.position.setUsage(THREE.DynamicDrawUsage);
   scene.add(trail);
 
   // Comets, with tails that stream behind them along their ring.
@@ -573,18 +599,21 @@ function build() {
   const cometMat = new THREE.MeshStandardMaterial({ color: PALETTE.red, emissive: PALETTE.red, emissiveIntensity: DARK ? 0.75 : 0.4 });
   const tailMat = pointsMat(0.62);
   const cometGlow = glowMat(PALETTE.red, 0.28 * GLOW);
-  const tailCol = new Float32Array(TAIL_N * 3);
+  const tailGeom = new THREE.BufferGeometry();
+  const tailCol = new Float32Array(MAX_COMETS * TAIL_N * 3);
   for (let i = 0; i < TAIL_N; i++) mix(PALETTE.red, PALETTE.background, (i + 1) / (TAIL_N + 1)).toArray(tailCol, i * 3);
-  for (let i = 0; i < 30; i++) {
+  tailGeom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tailCol.length), 3).setUsage(THREE.DynamicDrawUsage));
+  tailGeom.setAttribute('color', new THREE.BufferAttribute(tailCol, 3));
+  tails = new THREE.Points(tailGeom, tailMat);
+  tails.frustumCulled = false;
+  scene.add(tails);
+  for (let i = 0; i < MAX_COMETS; i++) {
+    if (i) tailCol.copyWithin(i * TAIL_N * 3, 0, TAIL_N * 3);
     const mesh = new THREE.Mesh(cometGeom, cometMat);
     mesh.add(glowSprite(cometGlow, 3));
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TAIL_N * 3), 3));
-    geom.setAttribute('color', new THREE.BufferAttribute(tailCol, 3));
-    const tail = new THREE.Points(geom, tailMat);
-    mesh.visible = tail.visible = false;
-    scene.add(mesh, tail);
-    comets.push({ mesh, tail, active: false });
+    mesh.visible = false;
+    scene.add(mesh);
+    comets.push({ mesh, active: false });
   }
 
   // Motes of light to gather.
@@ -655,6 +684,7 @@ function build() {
   for (let i = 0; i < PARTICLES; i++) { pPos[i * 3 + 1] = -100; pBase.push(new THREE.Color()); }
   pGeom.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
   pGeom.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  pGeom.setDrawRange(0, 0);
   const sparks = new THREE.Points(pGeom, pointsMat(0.36));
   sparks.frustumCulled = false;
   scene.add(sparks);
@@ -673,15 +703,59 @@ function build() {
     // No MSAA on the composer's buffer: measured, it cost about a third of the frame rate.
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, camera));
-    composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.54, 0.45, 0.4));
+    // Only the diffuse glow needs downsampling. Keep the scene and output sharp.
+    class Bloom extends THREE.UnrealBloomPass {
+      setSize(w, h) {
+        const scale = Math.min(.65, Math.sqrt(650000 / (w * h)));
+        super.setSize(Math.max(32, Math.round(w * scale)), Math.max(32, Math.round(h * scale)));
+      }
+    }
+    composer.addPass(new Bloom(new THREE.Vector2(32, 32), 0.54, 0.45, 0.4));
     composer.addPass(new THREE.OutputPass());
   }
 }
 
+// Fit the projected circle, including dial marks and room for the moon.
+const tilt = 1.2, sinTilt = Math.sin(tilt), cosTilt = Math.cos(tilt);
+let playView, titleView, lastFraming;
+function fitOrbit(x, y, width, height) {
+  const r = 9.65, focal = innerHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
+  const depth = r * cosTilt, half = focal * r * sinTilt / Math.max(1, height);
+  const distance = Math.max(Math.hypot(depth, 2 * focal * r / Math.max(1, width)),
+    half + Math.hypot(half, depth));
+  // Perspective makes the near side larger, shifting the dial down.
+  const shift = focal * r * sinTilt * depth / (distance * distance - depth * depth);
+  return { distance, x: x + width / 2, y: y + height / 2 - shift };
+}
+
 function resized() {
-  camera.clearViewOffset();
-  fitCamera(RINGS[3] * 2 + 1.6, RINGS[3] * 2 + 1.6, { tilt: 1.2, margin: 0.98 });
-  if (composer) { composer.setPixelRatio(Math.min(devicePixelRatio, 2)); composer.setSize(innerWidth, innerHeight); }
+  resizePending = false;
+  sizeRenderer();
+  const w = innerWidth, h = innerHeight;
+  const top = $('hud').offsetTop + $('hud').offsetHeight + 6;
+  playView = fitOrbit(0, top, w, h - top);
+  const copy = document.querySelector('#title > div');
+  if (w > 1.2 * h) {
+    const left = copy.offsetLeft + copy.offsetWidth;
+    titleView = fitOrbit(left, 0, w - left, h);
+  } else {
+    titleView = fitOrbit(0, 0, w, Math.max(h * .32, copy.offsetTop));
+  }
+  lastFraming = undefined;
+  if (composer) composer.setSize(renderer.domElement.width / composerPixelRatio, renderer.domElement.height / composerPixelRatio);
+}
+
+function frameCamera(f) {
+  if (lastFraming === f) return;
+  lastFraming = f;
+  const interpolate = key => THREE.MathUtils.lerp(playView[key], titleView[key], f);
+  const distance = interpolate('distance');
+  camera.position.set(0, distance * sinTilt, distance * cosTilt);
+  camera.lookAt(0, 0, 0);
+  camera.far = distance + 120;
+  camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - interpolate('x'),
+    innerHeight / 2 - interpolate('y'), innerWidth, innerHeight);
+  camera.updateMatrixWorld();
 }
 
 // Particles: looks only, so effectRandom() here keeps the seeded stream for the round itself.
@@ -721,7 +795,7 @@ function reset() {
   const launching = !FIXED_SEED && state === 'title' && trailHistory.length > 0;
   if (state !== 'title') framing = 0;
   for (const list of [comets, motes, mines, beams]) for (const o of list) o.active = false;
-  for (const c of comets) c.mesh.visible = c.tail.visible = false;
+  for (const c of comets) c.mesh.visible = false;
   for (const m of motes) m.mesh.visible = false;
   for (const m of mines) m.group.visible = false;
   for (const b of beams) b.group.visible = false;
@@ -740,7 +814,7 @@ function spawnComet(r, a, omega) {
   if (!c) return;
   Object.assign(c, { active: true, ring: r, angle: a, omega, age: 0, life: Math.PI * 2 * 1.4 / omega, grazed: false });
   polar(RINGS[r], a, 0.5, c.mesh.position);
-  c.mesh.visible = c.tail.visible = true;
+  c.mesh.visible = true;
 }
 
 function spawnMote() {
@@ -845,7 +919,7 @@ function update(dt) {
     if (!c.active) continue;
     c.angle -= c.omega * dt; c.age += dt;
     polar(RINGS[c.ring], c.angle, 0.5, c.mesh.position);
-    if (c.age > c.life) { c.active = false; c.mesh.visible = c.tail.visible = false; burst(c.mesh.position, PALETTE.red, 10, 2, 0.5); continue; }
+    if (c.age > c.life) { c.active = false; c.mesh.visible = false; burst(c.mesh.position, PALETTE.red, 10, 2, 0.5); continue; }
     if (c.age < 0.4) continue;                   // fading in, harmless
     const d = c.mesh.position.distanceTo(player.position);
     if (d < PLAYER_R + COMET_R && struck('Struck by a comet')) return;
@@ -927,11 +1001,7 @@ function draw(dt) {
     trailHistory.forEach((p,i) => polar(radius, titleAngle-i*.025, .5, p));
   }
   if (state === 'playing' && framing > 0) framing = reducedMotion.matches ? 0 : 1 - THREE.MathUtils.smootherstep(elapsed, 0, .78);
-  if (framing > 0) {
-    const wide = camera.aspect > 1.2;
-    camera.setViewOffset(innerWidth, innerHeight, wide ? -innerWidth*.21*framing : 0,
-      wide ? 0 : innerHeight*.25*framing, innerWidth, innerHeight);
-  } else if (camera.view?.enabled) camera.clearViewOffset();
+  frameCamera(framing);
   core.rotation.y += dt*.19;
   // The star pulses, and reddens while a flare gathers.
   const warning = beams.reduce((w, b) => b.active && !b.fired ? Math.max(w, b.age / BEAM_WARN) : w, 0);
@@ -980,16 +1050,24 @@ function draw(dt) {
   tp.needsUpdate = true;
   trail.visible = player.visible;
 
+  let tailCount = 0;
+  const tail = tails.geometry.attributes.position;
   // Comets: grow in, tail streaming behind along the ring.
   for (const c of comets) {
     if (!c.active) continue;
     const fadeOut = Math.min(1, (c.life - c.age) / 0.5);
     c.mesh.scale.setScalar(Math.min(1, c.age / 0.4) * fadeOut * (1 + Math.sin(t * 20 + c.angle) * 0.08));
-    const tail = c.tail.geometry.attributes.position, r = RINGS[c.ring];
+    const r = RINGS[c.ring];
     for (let i = 0; i < TAIL_N; i++) {
       polar(r + Math.sin(t * 9 + i * 1.7) * 0.05 * i / TAIL_N, c.angle + (i + 1) * 0.028 * Math.min(1, c.age / 0.4), 0.5, _v);
-      tail.setXYZ(i, _v.x, _v.y, _v.z);
+      tail.setXYZ(tailCount++, _v.x, _v.y, _v.z);
     }
+  }
+  tails.visible = tailCount > 0;
+  if (tails.visible) {
+    tails.geometry.setDrawRange(0, tailCount);
+    tail.clearUpdateRanges();
+    tail.addUpdateRange(0, tailCount * 3);
     tail.needsUpdate = true;
   }
 
@@ -1026,17 +1104,19 @@ function draw(dt) {
   // Sparks drift, slow and fade toward the sky.
   if (moving && sparksAlive) {
     const drag = Math.exp(-2.5 * dt);
-    let alive = false;
+    let lastLive = 0;
     for (let i = 0; i < PARTICLES; i++) {
       if (pLife[i] <= 0) continue;
       pLife[i] -= dt;
       if (pLife[i] <= 0) { pPos[i * 3 + 1] = -100; continue; }
-      alive = true;
+      lastLive = i + 1;
       for (let k = 0; k < 3; k++) { pVel[i * 3 + k] *= drag; pPos[i * 3 + k] += pVel[i * 3 + k] * dt; }
       const f = 1 - pLife[i] / pMaxLife[i], c = pBase[i];
       pCol[i * 3] = c.r + (BG.r - c.r) * f; pCol[i * 3 + 1] = c.g + (BG.g - c.g) * f; pCol[i * 3 + 2] = c.b + (BG.b - c.b) * f;
     }
-    sparksAlive = alive;
+    sparksAlive = lastLive > 0;
+    if (!sparksAlive) pNext = 0;
+    pGeom.setDrawRange(0, lastLive);
     pGeom.attributes.position.needsUpdate = true;
     pGeom.attributes.color.needsUpdate = true;
   }
@@ -1101,7 +1181,7 @@ for (const line of document.querySelectorAll('.leave')) line.hidden = history.le
 
 // The loop: keys → fixed-step simulation → draw → render. Game rules never run in draw.
 const STEP = 1 / 120, _clock = new THREE.Clock();
-let _accumulator = 0;
+let _accumulator = 0, lastScreen, lastScore;
 
 function frame() {
   const dt = Math.min(_clock.getDelta(), 0.1);       // a hidden window must not leap ahead
@@ -1137,9 +1217,17 @@ function frame() {
   _pressed.clear();
   _clicks.clear();
 
-  if (typeof draw === 'function') draw(dt, _accumulator / STEP);
-  $('score').textContent = formatScore(score);
+  if (!innerWidth || !innerHeight) return;
   shake = reducedMotion.matches ? 0 : Math.max(0, shake - dt);
+  const still = state === 'paused' || state === 'help';
+  if (still && lastScreen === state && !resizePending) return;
+  lastScreen = state;
+  if (resizePending) resized();
+  draw(still ? 0 : dt);
+  if (Math.floor(score) !== lastScore) {
+    lastScore = Math.floor(score);
+    $('score').textContent = formatScore(lastScore);
+  }
   const shakeX = (effectRandom() - 0.5) * shake, shakeY = (effectRandom() - 0.5) * shake;
   camera.position.x += shakeX;
   camera.position.y += shakeY;
@@ -1149,7 +1237,6 @@ function frame() {
 }
 
 build();
-if (typeof resized === 'function') resized();
 reset();
 renderer.setAnimationLoop(frame);
 </script>
