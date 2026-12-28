@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Eclipse</title>
-<meta name="version" content="1.0.0">
+<meta name="version" content="1.1.0">
 <meta name="description" content="Orbit a dying star: hop rings, dodge comets, outrun its flares">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--background); color: var(--foreground); font-family: ui-monospace, "JetBrainsMono Nerd Font", monospace; }
@@ -23,7 +23,14 @@
   #sound-status { position:fixed; inset:auto 0 4vh; text-align:center; opacity:0; pointer-events:none; }
   #sound-status span { background:var(--background); padding:.4em .8em; }
   #mid { display: flex; gap: 22px; align-items: center; }
-  #combo { color: var(--yellow); min-width: 3ch; }
+  #combo, #charges { position:relative; }
+  #combo { color:var(--foreground); min-width:3ch; }
+  #combo-time, #recharge { position:absolute; inset:100% 0 auto; height:3px; }
+  #combo-time { background:var(--yellow); transform-origin:left; transform:scaleX(0); }
+  #recharge { display:flex; gap:2px; }
+  #recharge i { flex:1; background:var(--muted); }
+  #recharge i.on { background:var(--green); }
+  #graze { position:absolute; top:100%; left:0; opacity:0; color:var(--foreground); text-shadow:0 1px 4px var(--background); }
   .pip { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--accent); margin: 0 3px; vertical-align: middle; }
   .pip.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
   #banner { position: fixed; top: 18%; left: 0; right: 0; text-align: center; font-size: 38px; letter-spacing: 8px; color: var(--accent); opacity: 0; pointer-events: none; }
@@ -115,7 +122,7 @@
 <script src="../three.min.js"></script>
 </head>
 <body>
-<div id="hud"><span id="score">0</span><span id="mid"><span id="level" class="dim">LV 1</span><span id="combo"></span><span id="charges"></span></span><span class="dim">BEST <span id="best">—</span></span></div>
+<div id="hud"><span id="score">0</span><span id="graze"></span><span id="mid"><span id="level" class="dim">LV 1</span><span id="combo"><span id="multiplier"></span><span id="combo-time"></span></span><span id="charges"><span id="pips"></span><span id="recharge"><i></i><i></i><i></i><i></i></span></span></span><span class="dim">BEST <span id="best">—</span></span></div>
 <div id="danger" class="edge"></div><div id="phase" class="edge"></div>
 <div id="banner"></div>
 
@@ -137,6 +144,7 @@
 <div id="over" class="screen"><div>
   <h1>ECLIPSED</h1>
   <p id="over-detail"></p>
+  <p id="over-stats"></p>
   <p id="over-best" class="key"></p>
   <p>Press <span class="key">Space</span> to play again</p>
 </div></div>
@@ -150,6 +158,7 @@
     <tr><td class="key">→ / D</td><td>Boost your orbit</td></tr>
     <tr><td class="key">Space</td><td>Phase through danger (uses a charge) · start</td></tr>
     <tr><td class="key"></td><td class="dim">Every 4 motes of light earns a charge, up to 3</td></tr>
+    <tr><td class="key">Combo</td><td>Chain motes within 4s. Graze comets to reset the timer.</td></tr>
     <tr><td class="key">Esc / P</td><td>Pause, resume, back to all games</td></tr>
     <tr><td class="key">M</td><td>Sound on or off</td></tr>
     <tr><td class="key">?</td><td>This help</td></tr>
@@ -417,6 +426,8 @@ const MAX_COMETS = 30, TRAIL_N = 40, TAIL_N = 30, PARTICLES = 700;
 let pGeom, pPos, pCol, pVel, pLife, pMaxLife, pBase = [], pNext = 0, sparksAlive = false;
 
 // Round state.
+const COMBO_WINDOW = 4;
+let grazes, peakCombo, grazeAnimation;
 let elapsed, ring, radius, angle, throttle, phaseT, charges, moteCount, combo, comboT, level;
 let cometTimer, beamTimer, mineTimer, moteTimer, hopSquash, moonT = 0, flareGlow = 0;
 const _v = new THREE.Vector3();
@@ -818,7 +829,9 @@ function reset() {
   for (const s of shocks) s.mesh.visible = false;
   bannerAnimation?.cancel();
   scoreAnimation?.cancel();
-  shake = moonT = 0;
+  grazeAnimation?.cancel();
+  grazes = 0; peakCombo = 1;
+  shake = moonT = flareGlow = 0;
   pNext = 0;
   pLife.fill(0);
   sparksAlive = false;
@@ -838,7 +851,7 @@ function reset() {
 function spawnComet(r, a, omega) {
   const c = comets.find(c => !c.active);
   if (!c) return;
-  Object.assign(c, { active: true, ring: r, angle: a, omega, age: 0, life: Math.PI * 2 * 1.4 / omega, grazed: false });
+  Object.assign(c, { active: true, ring: r, angle: a, omega, age: 0, life: Math.PI * 2 * 1.4 / omega, near: false, grazeResolved: false });
   polar(RINGS[r], a, 0.5, c.mesh.position);
   c.mesh.visible = true;
 }
@@ -886,7 +899,8 @@ function die(cause) {
   sound(300, 0.6, 'sawtooth', 40, 0.12);
   player.visible = false;
   const t = Math.floor(elapsed);
-  endRound(`${cause} after ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} · level ${level} · ${moteCount} motes`);
+  endRound(`${cause} after ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} · level ${level}`);
+  $('over-stats').textContent = `${moteCount} motes · ${grazes} grazes · peak x${peakCombo}`;
 }
 
 // True when the player is struck (and not phasing).
@@ -939,7 +953,8 @@ function update(dt) {
     trailHistory[trailHead].copy(player.position);
   }
   phaseT = Math.max(0, phaseT - dt);
-  if ((comboT -= dt) <= 0) combo = 1;
+  comboT = Math.max(0, comboT - dt);
+  if (!comboT) combo = 1;
 
   // Comets: alone at first, then walls with one open ring.
   if ((cometTimer -= dt) <= 0) {
@@ -964,8 +979,21 @@ function update(dt) {
     if (c.age < 0.4) continue;                   // fading in, harmless
     const d = c.mesh.position.distanceTo(player.position);
     if (d < PLAYER_R + COMET_R && struck('Struck by a comet')) return;
-    if (d < 1.55 && !c.grazed && phaseT <= 0 && player.visible) {
-      c.grazed = true; score += 25 * combo;
+    // A close approach only counts once the player clears it without phasing.
+    if (c.grazeResolved) continue;
+    if (d < 1.55) {
+      c.near = true;
+      if (phaseT > 0) c.grazeResolved = true;
+    } else if (c.near) {
+      c.grazeResolved = true;
+      if (phaseT > 0) continue;
+      const bonus = 25 * combo;
+      score += bonus;
+      grazes++;
+      if (comboT > 0) comboT = COMBO_WINDOW;
+      $('graze').textContent = `Graze +${bonus}`;
+      grazeAnimation?.cancel();
+      grazeAnimation = $('graze').animate({ opacity:[1, 1, 0], offset:[0, .65, 1] }, 900);
       sound(1400, 0.05, 'sine', 1800, 0.05);
       burst(player.position, PALETTE.yellow, 6, 2, 0.4);
     }
@@ -983,7 +1011,8 @@ function update(dt) {
     const dx = m.mesh.position.x - player.position.x, dz = m.mesh.position.z - player.position.z;
     if (dx * dx + dz * dz < (PLAYER_R + 0.45) ** 2) {
       m.active = false; m.mesh.visible = false;
-      combo = comboT > 0 ? Math.min(8, combo + 1) : 1; comboT = 4;
+      combo = comboT > 0 ? Math.min(8, combo + 1) : 1; comboT = COMBO_WINDOW;
+      peakCombo = Math.max(peakCombo, combo);
       score += 50 * combo; moteCount++;
       burst(m.mesh.position, PALETTE.green, 24, 3.5, 0.7);
       shockwave(m.mesh.position, PALETTE.green, 1.8, 0.45, 0.3, 0.9);
@@ -1038,7 +1067,7 @@ function update(dt) {
   }
 }
 
-let _hudCombo = '', _hudCharges = '', _hudLevel = '', _hudDanger = 0, _hudPhase = 0;
+let _hudCombo = '', _hudCharges = -1, _hudProgress = -1, _hudTime = -1, _hudLevel = '', _hudDanger = 0, _hudPhase = 0;
 function draw(dt) {
   const moving = state !== 'paused' && state !== 'help';
   const t = performance.now() / 1000;
@@ -1186,12 +1215,21 @@ function draw(dt) {
   if (phasing !== _hudPhase) $('phase').style.opacity = _hudPhase = phasing;
 
   // HUD.
-  const comboText = combo > 1 ? `x${combo}` : '';
-  if (comboText !== _hudCombo) $('combo').textContent = _hudCombo = comboText;
-  const chargeText = String(charges);
-  if (chargeText !== _hudCharges) {
-    _hudCharges = chargeText;
-    $('charges').innerHTML = [0, 1, 2].map(i => `<span class="pip${i < charges ? ' on' : ''}"></span>`).join('');
+  const comboText = comboT > 0 ? `x${combo}` : '';
+  if (comboText !== _hudCombo) $('multiplier').textContent = _hudCombo = comboText;
+  const time = Math.ceil(comboT / COMBO_WINDOW * 100);
+  if (time !== _hudTime) {
+    _hudTime = time;
+    $('combo-time').style.transform = `scaleX(${time / 100})`;
+  }
+  const progress = charges === 3 ? 4 : moteCount % 4;
+  if (progress !== _hudProgress) {
+    _hudProgress = progress;
+    Array.from($('recharge').children).forEach((bar, i) => bar.classList.toggle('on', i < progress));
+  }
+  if (charges !== _hudCharges) {
+    _hudCharges = charges;
+    $('pips').innerHTML = [0, 1, 2].map(i => `<span class="pip${i < charges ? ' on' : ''}"></span>`).join('');
   }
   const levelText = `LV ${level}`;
   if (levelText !== _hudLevel) $('level').textContent = _hudLevel = levelText;
@@ -1217,7 +1255,7 @@ function startRound() {
 function endRound(detail) {
   if (state !== 'playing') return;
   // A first round that scored nothing sets no best worth cheering.
-  const isBest = score > (best ?? 0);
+  const isBest = Math.floor(score) > Math.floor(best ?? 0);
   if (isBest) { best = score; saved.set('best', best); $('best').textContent = formatScore(best); }
   $('over-detail').textContent = detail;
   $('over-best').textContent = isBest ? 'New best!' : '';

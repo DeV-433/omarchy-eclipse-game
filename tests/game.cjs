@@ -159,6 +159,42 @@ function harness() {
       }
       return trace;
     }
+    startRound();
+    for (let i = 1; i <= 4; i++) {
+      spawnMote();
+      motes[0].mesh.position.copy(player.position);
+      tick();
+      check(combo === i && document.querySelectorAll('#recharge .on').length === i % 4, 'mote chain');
+    }
+    check(charges === 2 && peakCombo === 4, 'phase recharge');
+    const approach = () => {
+      spawnComet(ring, angle + .23, 1);
+      comets[0].age = .5;
+      tick();
+      check(comets[0].near && !grazes, 'no premature graze');
+    };
+    approach();
+    steps(20);
+    check(state === 'over' && !grazes && $('over-stats').textContent.includes('peak x4'), 'fatal pass');
+    startRound();
+    approach();
+    key('Space', ' ');
+    steps(45);
+    check(!grazes && state === 'playing', 'phased pass');
+    startRound();
+    combo = 3; comboT = 1;
+    approach();
+    comets[0].angle = angle - .35;
+    tick();
+    check(grazes === 1 && comboT > 3.9 && Math.floor(score) === 75, 'clean graze');
+    check($('graze').textContent === 'Graze +75', 'bonus feedback');
+    comets[0].life = .6;
+    moteTimer = cometTimer = 10;
+    steps(490);
+    tick();
+    check(grazes === 1 && combo === 1 && !$('multiplier').textContent, 'combo expiry');
+    startRound();
+    check(!grazes && peakCombo === 1, 'reset run stats');
     score = 1234;
     die('collision');
     check(state === 'over' && document.querySelector('#over.show'), 'game over');

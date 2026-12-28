@@ -1,4 +1,4 @@
-# Eclipse v1.0.0
+# Eclipse v1.1.0
 
 **Orbit a dying star. Hop between rings, dodge comets, outrun its flares.**
 
@@ -45,11 +45,11 @@ Switching windows or hiding the game pauses your round. After returning or closi
 
 ### What's out there
 
-- **Comets** (red) fly the opposite way along a ring. Hop out of their path. If one passes close without hitting you, that's a graze and earns bonus points.
+- **Comets** (red) fly the opposite way along a ring. Hop out of their path. Clear a close pass without phasing to earn 25 points times your multiplier. A graze also resets an active combo timer to four seconds.
 - **Comet walls** (level 2+) fill every ring but one. Find the gap.
 - **Flares** (level 3+): a red lane flickers out from the star, aimed at **where you will be** when it fires. Brake, boost, or change rings to get out of it. Inner rings go around faster, outer ones slower.
 - **Mines** (level 4+): a magenta warning ring appears, then a crystal arms on that spot.
-- **Motes of light** (green): collect them for points. Collecting them quickly builds a combo of up to **x8**. Every 4 motes earns a **phase charge** (up to 3), which makes you briefly untouchable.
+- **Motes of light** (green): collect them for points. Collect another within four seconds to build a combo up to **x8**. The bar under the multiplier shows time left. Every 4 motes earns a **phase charge** (up to 3), which makes you briefly untouchable. The four segments under the charges track your progress.
 
 One hit and the star is eclipsed. A new level starts every 15 seconds, and each one is faster and busier than the last. Your best score is saved.
 
