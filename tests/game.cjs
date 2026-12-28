@@ -195,6 +195,24 @@ function harness() {
     check(grazes === 1 && combo === 1 && !$('multiplier').textContent, 'combo expiry');
     startRound();
     check(!grazes && peakCombo === 1, 'reset run stats');
+    for (let i = 0; i < 12; i++) {
+      spawnComet(i % 4, i * .5, .65);
+      comets[i].age = 1;
+    }
+    burst(player.position, PALETTE.green, 24);
+    draw(0);
+    renderer.render(scene, camera);
+    const { calls, triangles } = renderer.info.render;
+    check(calls <= 32 && triangles < 9000, `scene budget: ${calls} calls, ${triangles} triangles`);
+    check(cometBodies.count === 12 && sparkLimit === 24, 'active batch sizes');
+    burst(player.position, PALETTE.green, PARTICLES, 1, .1);
+    draw(.01);
+    check(pGeom.drawRange.count === PARTICLES, 'wrapped spark pool');
+    draw(.2);
+    check(!sparkLimit && !pGeom.drawRange.count, 'expired spark pool');
+    startRound();
+    draw(0);
+    check(!cometBodies.visible && !tails.visible, 'empty comet batch');
     score = 1234;
     die('collision');
     check(state === 'over' && document.querySelector('#over.show'), 'game over');

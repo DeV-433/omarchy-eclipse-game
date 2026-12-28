@@ -421,9 +421,10 @@ let starsB, nebula, limb, starGlow, starRays, playerGlow, beamGlowMat, shocks = 
 const GLOW = DARK ? 1 : 0.55;
 let player, playerMat, playerHalo, ringMeshes = [], core, coreMat, corona, coronaMat, moon, stars;
 let comets = [], motes = [], mines = [], beams = [];
-let trail, tails, trailHistory = [], trailHead = 0, trailStep = 0;
+const cometMatrix = new THREE.Matrix4();
+let cometBodies, trail, tails, trailHistory = [], trailHead = 0, trailStep = 0;
 const MAX_COMETS = 30, TRAIL_N = 40, TAIL_N = 30, PARTICLES = 700;
-let pGeom, pPos, pCol, pVel, pLife, pMaxLife, pBase = [], pNext = 0, sparksAlive = false;
+let pGeom, pPos, pCol, pVel, pLife, pMaxLife, pBase = [], pNext = 0, sparkLimit = 0, sparksAlive = false;
 
 // Round state.
 const COMBO_WINDOW = 4;
@@ -554,9 +555,9 @@ function build() {
   stars = starLayer(2600, 0.145);
   starsB = starLayer(340, 0.31);
 
-  // The orbits.
+  // Flat, unlit bands give the same orbit width without hidden torus faces.
   for (const r of RINGS) {
-    const mesh = new THREE.Mesh(new THREE.TorusGeometry(r, 0.045, 8, 160), new THREE.MeshBasicMaterial({ color: PALETTE.muted }));
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(r - .045, r + .045, 160), new THREE.MeshBasicMaterial({ color: PALETTE.muted }));
     mesh.rotation.x = -Math.PI / 2;
     scene.add(mesh);
     ringMeshes.push(mesh);
@@ -621,6 +622,10 @@ function build() {
   // Comets, with tails that stream behind them along their ring.
   const cometGeom = new THREE.IcosahedronGeometry(COMET_R, 1);
   const cometMat = new THREE.MeshStandardMaterial({ color: PALETTE.red, emissive: PALETTE.red, emissiveIntensity: DARK ? 0.75 : 0.4 });
+  cometBodies = new THREE.InstancedMesh(cometGeom, cometMat, MAX_COMETS);
+  cometBodies.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  cometBodies.frustumCulled = false;
+  scene.add(cometBodies);
   const tailMat = pointsMat(0.62);
   const cometGlow = glowMat(PALETTE.red, 0.28 * GLOW);
   const tailGeom = new THREE.BufferGeometry();
@@ -633,11 +638,11 @@ function build() {
   scene.add(tails);
   for (let i = 0; i < MAX_COMETS; i++) {
     if (i) tailCol.copyWithin(i * TAIL_N * 3, 0, TAIL_N * 3);
-    const mesh = new THREE.Mesh(cometGeom, cometMat);
-    mesh.add(glowSprite(cometGlow, 3));
-    mesh.visible = false;
-    scene.add(mesh);
-    comets.push({ mesh, active: false });
+    // Keep translucent glows sortable independently from the opaque bodies.
+    const glow = glowSprite(cometGlow, 3);
+    glow.visible = false;
+    scene.add(glow);
+    comets.push({ glow, active: false });
   }
 
   // Motes of light to gather.
@@ -706,8 +711,8 @@ function build() {
   pLife = new Float32Array(PARTICLES);
   pMaxLife = new Float32Array(PARTICLES).fill(1);
   for (let i = 0; i < PARTICLES; i++) { pPos[i * 3 + 1] = -100; pBase.push(new THREE.Color()); }
-  pGeom.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-  pGeom.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  pGeom.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
+  pGeom.setAttribute('color', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
   pGeom.setDrawRange(0, 0);
   const sparks = new THREE.Points(pGeom, pointsMat(0.36));
   sparks.frustumCulled = false;
@@ -793,7 +798,15 @@ function burst(pos, color, count, speed = 4, life = 0.8) {
     pVel[i * 3] = Math.cos(a) * s; pVel[i * 3 + 1] = (effectRandom() - 0.3) * s * 0.5; pVel[i * 3 + 2] = Math.sin(a) * s;
     pLife[i] = pMaxLife[i] = life * (0.5 + effectRandom() * 0.5);
     pBase[i].copy(c);
+    sparkLimit = Math.max(sparkLimit, i + 1);
   }
+}
+
+// The pool wraps, so include expired slots inside the drawn prefix.
+function uploadSparks(attribute, count) {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * 3);
+  attribute.needsUpdate = true;
 }
 
 let shockNext = 0;
@@ -822,7 +835,7 @@ function reset() {
   const launching = !FIXED_SEED && state === 'title' && trailHistory.length > 0;
   if (state !== 'title') framing = 0;
   for (const list of [comets, motes, mines, beams]) for (const o of list) o.active = false;
-  for (const c of comets) c.mesh.visible = false;
+  for (const c of comets) c.glow.visible = false;
   for (const m of motes) m.mesh.visible = false;
   for (const m of mines) m.group.visible = false;
   for (const b of beams) b.group.visible = false;
@@ -832,7 +845,7 @@ function reset() {
   grazeAnimation?.cancel();
   grazes = 0; peakCombo = 1;
   shake = moonT = flareGlow = 0;
-  pNext = 0;
+  pNext = sparkLimit = 0;
   pLife.fill(0);
   sparksAlive = false;
   pGeom.setDrawRange(0, 0);
@@ -852,8 +865,8 @@ function spawnComet(r, a, omega) {
   const c = comets.find(c => !c.active);
   if (!c) return;
   Object.assign(c, { active: true, ring: r, angle: a, omega, age: 0, life: Math.PI * 2 * 1.4 / omega, near: false, grazeResolved: false });
-  polar(RINGS[r], a, 0.5, c.mesh.position);
-  c.mesh.visible = true;
+  polar(RINGS[r], a, 0.5, c.glow.position);
+  c.glow.visible = true;
 }
 
 function spawnMote() {
@@ -974,10 +987,10 @@ function update(dt) {
   for (const c of comets) {
     if (!c.active) continue;
     c.angle -= c.omega * dt; c.age += dt;
-    polar(RINGS[c.ring], c.angle, 0.5, c.mesh.position);
-    if (c.age > c.life) { c.active = false; c.mesh.visible = false; burst(c.mesh.position, PALETTE.red, 10, 2, 0.5); continue; }
+    polar(RINGS[c.ring], c.angle, 0.5, c.glow.position);
+    if (c.age > c.life) { c.active = false; c.glow.visible = false; burst(c.glow.position, PALETTE.red, 10, 2, 0.5); continue; }
     if (c.age < 0.4) continue;                   // fading in, harmless
-    const d = c.mesh.position.distanceTo(player.position);
+    const d = c.glow.position.distanceTo(player.position);
     if (d < PLAYER_R + COMET_R && struck('Struck by a comet')) return;
     // A close approach only counts once the player clears it without phasing.
     if (c.grazeResolved) continue;
@@ -1128,20 +1141,25 @@ function draw(dt) {
   tp.needsUpdate = true;
   trail.visible = player.visible;
 
-  let tailCount = 0;
+  let bodyCount = 0, tailCount = 0;
   const tail = tails.geometry.attributes.position;
   // Comets: grow in, tail streaming behind along the ring.
   for (const c of comets) {
     if (!c.active) continue;
     const fadeOut = Math.min(1, (c.life - c.age) / 0.5);
-    c.mesh.scale.setScalar(Math.min(1, c.age / 0.4) * fadeOut * (1 + Math.sin(t * 20 + c.angle) * 0.08));
+    const growth = Math.min(1, c.age / 0.4);
+    const scale = growth * fadeOut * (1 + Math.sin(t * 20 + c.angle) * 0.08);
+    c.glow.scale.setScalar(3 * scale);
+    cometBodies.setMatrixAt(bodyCount++, cometMatrix.makeScale(scale, scale, scale).setPosition(c.glow.position));
     const r = RINGS[c.ring];
     for (let i = 0; i < TAIL_N; i++) {
-      polar(r + Math.sin(t * 9 + i * 1.7) * 0.05 * i / TAIL_N, c.angle + (i + 1) * 0.028 * Math.min(1, c.age / 0.4), 0.5, _v);
+      polar(r + Math.sin(t * 9 + i * 1.7) * 0.05 * i / TAIL_N, c.angle + (i + 1) * 0.028 * growth, 0.5, _v);
       tail.setXYZ(tailCount++, _v.x, _v.y, _v.z);
     }
   }
-  tails.visible = tailCount > 0;
+  cometBodies.count = bodyCount;
+  cometBodies.visible = tails.visible = bodyCount > 0;
+  if (bodyCount) cometBodies.instanceMatrix.needsUpdate = true;
   if (tails.visible) {
     tails.geometry.setDrawRange(0, tailCount);
     tail.clearUpdateRanges();
@@ -1183,7 +1201,7 @@ function draw(dt) {
   if (moving && sparksAlive) {
     const drag = Math.exp(-2.5 * dt);
     let lastLive = 0;
-    for (let i = 0; i < PARTICLES; i++) {
+    for (let i = 0; i < sparkLimit; i++) {
       if (pLife[i] <= 0) continue;
       pLife[i] -= dt;
       if (pLife[i] <= 0) { pPos[i * 3 + 1] = -100; continue; }
@@ -1192,11 +1210,14 @@ function draw(dt) {
       const f = 1 - pLife[i] / pMaxLife[i], c = pBase[i];
       pCol[i * 3] = c.r + (BG.r - c.r) * f; pCol[i * 3 + 1] = c.g + (BG.g - c.g) * f; pCol[i * 3 + 2] = c.b + (BG.b - c.b) * f;
     }
+    sparkLimit = lastLive;
     sparksAlive = lastLive > 0;
     if (!sparksAlive) pNext = 0;
     pGeom.setDrawRange(0, lastLive);
-    pGeom.attributes.position.needsUpdate = true;
-    pGeom.attributes.color.needsUpdate = true;
+    if (lastLive) {
+      uploadSparks(pGeom.attributes.position, lastLive);
+      uploadSparks(pGeom.attributes.color, lastLive);
+    }
   }
 
   for (const s of shocks) {
