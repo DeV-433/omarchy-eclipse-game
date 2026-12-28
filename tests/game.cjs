@@ -19,6 +19,38 @@ function harness() {
     window.dispatchEvent(new KeyboardEvent('keyup', { code, key }));
   }
   const steps = n => { for (let i = 0; i < n && state === 'playing'; i++) update(STEP); };
+  window.checkLightThemes = () => {
+    check(document.documentElement.dataset.mode === 'light' && !composer, 'light renderer');
+    const luminance = value => {
+      const { r, g, b } = new THREE.Color(value);
+      return .2126*r + .7152*g + .0722*b;
+    };
+    // A monochrome theme, a theme with red on both sides, and pale UI text.
+    for (const theme of [
+      { accent:'#777777', blue:'#222222', red:'#333333', green:'#444444' },
+      { accent:'#a72354', red:'#a92d49', blue:'#a72354', magenta:'#8f1248' },
+      { foreground:'#fefefe', accent:'#ffeeee', blue:'#205ea6' }
+    ]) {
+      const p = { ...PALETTE, ...theme };
+      lightPalette(p, theme);
+      const contrast = key => (luminance(p.background) + .05) / (luminance(p[key]) + .05);
+      check(contrast('foreground') >= 4.5 && contrast('accent') >= 4.5, 'light text contrast');
+      const hues = [];
+      for (const key of ['player','red','green','magenta','cyan']) {
+        check(contrast(key) >= 3, key + ' contrast');
+        const { h, s } = new THREE.Color(p[key]).getHSL({}, THREE.SRGBColorSpace);
+        check(s > .3 && hues.every(other => Math.abs(h-other) > .05), key + ' colour separation');
+        hues.push(h);
+      }
+      if (theme.blue === '#205ea6') check(p.player === theme.blue, 'alternate theme swatch');
+    }
+    for (const id of ['help','paused','over']) {
+      show(id);
+      const panel = $(id).firstElementChild;
+      check(panel.scrollWidth <= panel.clientWidth && panel.scrollHeight <= panel.clientHeight, id + ' fit');
+    }
+    show('title');
+  };
   window.checkLayout = () => {
     window.dispatchEvent(new Event('resize'));
     tick();
@@ -285,7 +317,10 @@ function harness() {
         await page.reload();
       }
       if (light) {
-        await page.evaluate(() => window.checkLayout());
+        for (const [width, height] of [[320,568], [960,360], [1024,768], [420,720]]) {
+          await page.setViewportSize({ width, height });
+          await page.evaluate(() => { window.checkLayout(); window.checkLightThemes(); });
+        }
       } else {
         for (const [width, height] of [[320,568], [360,800], [481,900], [640,960], [768,1024], [720,720], [960,800],
           [1024,768], [1440,900], [960,360], [1920,540], [3440,1440], [1260,540]]) {

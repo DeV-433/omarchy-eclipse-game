@@ -1,10 +1,14 @@
-# Eclipse v1.1.0
+# Eclipse v1.2.0
 
 **Orbit a dying star. Hop between rings, dodge comets, outrun its flares.**
 
 A small, fast, hard orbital survival game for [Omarchy](https://omarchy.org)'s **Game Vibes**, built with three.js as a single HTML file. It takes on your desktop theme's colours, glowing with bloom in dark themes and staying crisp in light ones.
 
-![Eclipse gameplay](screenshot.png)
+![Eclipse in dark mode](screenshot.png)
+
+Light mode uses a sunlit star chart. Eclipse checks the desktop palette for contrasting colors and uses alternatives when several objects would look alike. The moon has a blue halo that turns teal during a phase.
+
+![Eclipse in light mode](screenshot-light.png)
 
 ## Install
 
@@ -76,5 +80,5 @@ NODE_PATH="$deps/node_modules" node tests/game.cjs
 
 Set `CHROME` and `THREE_JS` to override the executable and renderer paths.
 CI verifies the renderer checksum and runs the game in ultrawide and portrait
-windows. It checks HUD alignment, rapid taps at simulated 240 Hz, focus loss,
+windows. It checks light theme contrast, menu layouts, HUD alignment, rapid taps at simulated 240 Hz, focus loss,
 hazard timing, long frames, pause, restart and saved scores. Game versions use major.minor.patch in the page metadata.
